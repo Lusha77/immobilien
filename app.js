@@ -40,6 +40,7 @@ function pruefen(d) {
     name: typeof d.name === 'string' ? d.name.slice(0, 40) : '',
     ...Object.fromEntries(['erinnern', 'gesichertAm'].filter(k => /^\d{4}-\d\d-\d\d$/.test(d[k])).map(k => [k, d[k]])),
     ...(typeof d.gesichert === 'string' ? { gesichert: d.gesichert } : {}),
+    ...(typeof d.unterschrift === 'string' ? { unterschrift: d.unterschrift.slice(0, 80) } : {}),
     ...(d.betten === true ? { betten: true } : {}),
     rechner: d.rechner && typeof d.rechner === 'object' ? d.rechner : {},
     entwuerfe: d.entwuerfe && typeof d.entwuerfe === 'object' && !Array.isArray(d.entwuerfe) ? d.entwuerfe : {},
@@ -745,26 +746,24 @@ function blattAuf() {
   blatt.scrollTop = 0; document.getElementById('blatt-titel').focus({ preventScroll: true });
 }
 blatt.onclick = e => { if (e.target === blatt) { const r = blatt.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) blatt.close(); } };
-// Sein Wunsch-Plus steht nicht im Text: Der Makler sieht nur den Preis und die Begründung
-function maklerText(e, k, angebot) {
-  const wo = daten.rechner.ort ? ` in ${daten.rechner.ort}` : '', voll = angebot >= e.kaufpreis;
-  const dabei = ['Kaufnebenkosten', k.kredit > 0 && 'Finanzierung zum aktuellen Zins', k.kosten > 0 && 'laufenden Kosten'].filter(Boolean);
+// Kurz und geschäftlich: nur Objekt, Angebot, Bitte um Antwort. Nichts über Miete, Rechnung oder Wunsch-Plus
+const unterschrift = () => daten.unterschrift ?? daten.name;
+function maklerText(e, angebot) {
+  const wo = daten.rechner.ort ? ` in ${daten.rechner.ort}` : '';
   return `Guten Tag,
 
-ich interessiere mich ernsthaft für die Immobilie${wo}, die Sie für ${euro(e.kaufpreis)} anbieten.
+ich habe Interesse an der Immobilie${wo} (Kaufpreis ${euro(e.kaufpreis)}).
 
-${voll ? `Ich habe den Kauf durchgerechnet und kann mir den Kauf zu diesem Preis gut vorstellen.` : `Ich habe den Kauf genau durchgerechnet. Die Kaltmiete beträgt ${euro(e.miete)} im Monat, also ${euro(e.miete * 12)} im Jahr. Mit ${dabei.length > 1 ? dabei.slice(0, -1).join(', ') + ' und ' + dabei.at(-1) : dabei[0]} rechnet sich die Immobilie für mich bei einem Kaufpreis von ${euro(angebot)}.
+${angebot >= e.kaufpreis ? 'Der Preis passt für mich. Wann kann ich die Immobilie besichtigen?' : `Mein Angebot: ${euro(angebot)}.
 
-Diesen Preis möchte ich Ihnen gern anbieten.`} Voraussetzung ist, dass Besichtigung, Unterlagen${k.kredit > 0 ? ' und Finanzierung' : ''} passen.
+Wenn das für Sie passt, freue ich mich über Ihre Rückmeldung und einen Besichtigungstermin.`}
 
-${voll ? 'Ich' : 'Wenn das für Sie infrage kommt, melden Sie sich gern. Ich'} freue mich über einen Terminvorschlag für eine Besichtigung.
-
-Mit freundlichen Grüßen${daten.name ? '\n' + daten.name : ''}`.replace(/\u00a0/g, ' ').replace('Besichtigung, Unterlagen passen', 'Besichtigung und Unterlagen passen');
+Freundliche Grüße${unterschrift() ? '\n' + unterschrift() : ''}`.replace(/\u00a0/g, ' ');
 }
 function nachricht(e, k) {
   blatt.innerHTML = `<h2 id="blatt-titel" tabindex="-1">Nachricht an den Makler</h2>
     ${feld('wunsch', 'So viel soll dir im Monat bleiben', '€', daten.rechner.wunsch ?? '200')}<div id="angebot" role="status"></div>
-    <div id="schreiben"><div class="feld"><label for="text">Nachricht, du kannst sie ändern</label><div class="eingabe"><textarea id="text" rows="12"></textarea></div></div>
+    <div id="schreiben">${textfeld('unterschrift', 'Dein Name unter der Nachricht', unterschrift(), 'Vor- und Nachname')}<div class="feld"><label for="text">Nachricht, du kannst sie ändern</label><div class="eingabe"><textarea id="text" rows="14"></textarea></div></div>
     <div class="knoepfe"><button type="button" class="knopf" id="kopieren">Kopieren</button><button type="button" class="knopf" id="schicken">Verschicken</button></div></div>
     <div class="knoepfe"><button type="button" class="knopf still" id="zurAuswertung">Zurück</button><button type="button" class="knopf still" data-zu>Schließen</button></div>`;
   const wunsch = blatt.querySelector('#wunsch'), text = blatt.querySelector('#text'), info = blatt.querySelector('#angebot'), schreiben = blatt.querySelector('#schreiben');
@@ -783,8 +782,14 @@ function nachricht(e, k) {
     // Eigene Änderungen am Text behalten, nur den Preis austauschen
     const p = n => euro(n).replace(/\u00a0/g, ' ');
     if (geaendert && alt && alt < e.kaufpreis && weniger && text.value.includes(p(alt))) text.value = text.value.replaceAll(p(alt), p(angebot));
-    else if (alt !== angebot) { text.value = maklerText(e, k, angebot); geaendert = false; }
+    else if (alt !== angebot) { text.value = maklerText(e, angebot); geaendert = false; }
     alt = angebot;
+  };
+  // Der Name wird nur auf diesem Handy gemerkt
+  blatt.querySelector('#unterschrift').oninput = i => {
+    const vorher = unterschrift(); daten.unterschrift = i.target.value.trim(); if (!ladefehler) speichern();
+    if (!geaendert) text.value = maklerText(e, alt);
+    else if (vorher ? text.value.trimEnd().endsWith(vorher) : /Grüße\s*$/.test(text.value)) text.value = (vorher ? text.value.trimEnd().slice(0, -vorher.length) : text.value.trimEnd() + '\n') + daten.unterschrift;
   };
   wunsch.oninput = neu; text.oninput = () => { geaendert = true; };
   blatt.querySelector('#zurAuswertung').onclick = () => auswertung(e, k);
