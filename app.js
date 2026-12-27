@@ -215,7 +215,7 @@ function objektHtml(o) {
   const fehlbetrag = Math.round(w.uebrig) < 0, einnahmen = [
     ...(o.wohnungen > 0 || o.miete != null ? [[o.wohnungen > 0 ? stueck(o.wohnungen, 'Wohnung', 'Wohnungen') : 'Feste Miete', euro(o.miete)]] : []),
     ...(w.ferien !== 0 || o.ferien > 0 ? [w.kalender ? [`${stueck(o.ferien, 'Ferienwohnung', 'Ferienwohnungen')}<small>${monatsname(heute())} laut Kalender: ${belegtText(w.kalender.naechte, 'ferien')}</small>`, euro(w.ferien)] : kurz(o, 'ferien', 'Ferienwohnung', 'Ferienwohnungen', 'Nächte', w.ferien)] : []),
-    ...(w.monteur !== 0 || o.monteur > 0 ? [!w.kalenderM && R.nurMiete(o) ? [stueck(o.monteur, 'Monteurbett', 'Monteurbetten'), 'feste Miete'] : w.kalenderM ? [`${stueck(o.monteur, 'Monteurbett', 'Monteurbetten')}<small>${monatsname(heute())} laut Kalender: ${belegtText(w.kalenderM.naechte, 'monteur')}</small>`, euro(w.monteur)] : kurz(o, 'monteur', 'Monteurbett', 'Monteurbetten', 'Tage', w.monteur)] : [])];
+    ...(w.monteur !== 0 || o.monteur > 0 ? [!w.kalenderM && R.nurMiete(o) ? [stueck(o.monteur, 'Monteurbett', 'Monteurbetten'), 'feste Miete'] : w.kalenderM ? [`${stueck(o.monteur, 'Monteurbett', 'Monteurbetten')}<small>${monatsname(heute())} laut Kalender: ${viele(o, 'monteur') ? tageText(o, heute().slice(0, 7)) : belegtText(w.kalenderM.naechte, 'monteur')}</small>`, euro(w.monteur)] : kurz(o, 'monteur', 'Monteurbett', 'Monteurbetten', 'Tage', w.monteur)] : [])];
   if (o.eigen > 0) einnahmen.push([stueck(o.eigen, 'Wohnung Eigenbedarf', 'Wohnungen Eigenbedarf'), 'ohne Miete']);
   const da = einnahmen.some(x => x[1] !== 'fehlt');
   const kredit = [['Kreditrate im Monat', w.fehlt.includes('Kreditrate') ? 'fehlt' : euro(w.rate)], ['Davon Tilgung', w.tilgung == null || !w.rate ? 'fehlt' : euro(w.tilgung)], ['Noch offen (heute, gerechnet)', euro(w.schuld)], ['Zinssatz', o.zins == null ? 'fehlt' : zahlText(o.zins, 2) + ' %'], ['Abbezahlt in', dauer(w.restMonate)], ['Kaufpreis', euro(o.kaufpreis)], ['Heutiger Wert', euro(o.wert)], ['Gehört schon dir', euro(w.vermoegen)]].filter(x => x[1] !== 'fehlt');
@@ -246,6 +246,7 @@ const belegtText = (n, art) => `${n} ${KAL[art].tage[n === 1 ? 0 : 1]} belegt`;
 let kale = {};
 function kalender(o, art) {
   if (kale.id !== o.id) kale = { id: o.id, ferien: { nr: 1, monat: heute().slice(0, 7) }, monteur: { nr: 1, monat: heute().slice(0, 7) } };
+  if (viele(o, art)) return bettenKalender(o);
   const kal = kale[art], K = KAL[art];
   if (kal.nr > o[art]) kal.nr = 1;
   const [j, m] = kal.monat.split('-').map(Number), tage = o[K.k]?.[kal.nr] || {}, zahl = Math.min(60, Math.floor(o[art]));
@@ -266,7 +267,19 @@ function kalender(o, art) {
     ${zahl > 1 ? `<div><dt>Alle ${zahl} zusammen<small>${belegtText(alle.naechte, art)}</small></dt><dd>${euro(alle.summe)}</dd></div>` : ''}</dl>
     <p class="hinweis">Tipp auf einen Tag, dann ist er belegt. Tipp ihn noch mal an, um seinen Preis zu ändern oder ihn wieder frei zu machen. ${o[K.k] ? `Oben zählt, was im ${monatsname(heute())} im Kalender steht.` : 'Sobald hier etwas eingetragen ist, rechnet die App oben mit dem Kalender.'}</p></div>`;
 }
+// Seite neu zeichnen, aber der Kalender k bleibt stehen und bekommt nur einzelne Teile neu (sonst geht die Tastatur zu)
+function rundherum(o, art, k, teile) {
+  const t = document.createElement('template'); t.innerHTML = objektHtml(o);
+  const nk = t.content.querySelector(`.kalender[data-kal=${art}]`), neue = [...t.content.children], i = neue.indexOf(nk), oben = k.getBoundingClientRect().top;
+  [...seite.children].forEach(e => { if (e !== k) e.remove(); });
+  k.before(...neue.slice(0, i)); k.after(...neue.slice(i + 1));
+  scrollBy({ top: k.getBoundingClientRect().top - oben, behavior: 'instant' });
+  for (const w of teile) k.querySelector(w).replaceWith(nk.querySelector(w));
+  // Der andere Kalender wurde neu gezeichnet und muss wieder reagieren
+  for (const a of Object.keys(KAL)) if (a !== art && o[a] >= 1) kalenderTippen(o, a);
+}
 function kalenderTippen(o, art) {
+  if (viele(o, art)) return bettenTippen(o);
   const K = KAL[art], kal = kale[art], da = `.kalender[data-kal=${art}]`, k = seite.querySelector(da), preis = k.querySelector('[id^=kalpreis]');
   // Neu zeichnen, ohne dass der Kalender unter dem Finger wegrutscht
   const neu = wahl => {
@@ -294,16 +307,7 @@ function kalenderTippen(o, art) {
   });
   // Leer gelassen: der alte Preis gilt weiter und steht wieder da
   einer?.addEventListener('blur', () => { if (!einer.value.trim() && kal.tag) einer.value = fuerFeld(o[K.k][kal.nr][kal.tag], ''); });
-  function auffrischen() {
-    const t = document.createElement('template'); t.innerHTML = objektHtml(o);
-    const nk = t.content.querySelector(da), neue = [...t.content.children], i = neue.indexOf(nk), oben = k.getBoundingClientRect().top;
-    [...seite.children].forEach(e => { if (e !== k) e.remove(); });
-    k.before(...neue.slice(0, i)); k.after(...neue.slice(i + 1));
-    scrollBy({ top: k.getBoundingClientRect().top - oben, behavior: 'instant' });
-    for (const w of ['.tage', '.werte']) k.querySelector(w).replaceWith(nk.querySelector(w));
-    // Der andere Kalender wurde neu gezeichnet und muss wieder reagieren
-    for (const a of Object.keys(KAL)) if (a !== art && o[a] >= 1) kalenderTippen(o, a);
-  }
+  function auffrischen() { rundherum(o, art, k, ['.tage', '.werte']); }
   k.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.nr) { kal.nr = +b.dataset.nr; kal.tag = null; return neu(`[data-nr="${kal.nr}"]`); }
@@ -323,6 +327,134 @@ function kalenderTippen(o, art) {
     if (Object.keys(kopie).length) o[K.k] = kopie; else delete o[K.k];
     sichernOder(alt);
     neu(`[data-tag="${t}"]`);
+  });
+}
+
+/* Betten: viele auf einmal. Anzahl und Tage wählen, ersten Tag antippen, fertig. */
+const viele = (o, art) => art === 'monteur' && o.monteur >= 2;
+const bettenZahl = o => Math.min(60, Math.floor(o.monteur));
+const tagPlus = (t, n) => { const d = new Date(+t.slice(0, 4), t.slice(5, 7) - 1, +t.slice(8) + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const kurzTag = t => `${+t.slice(8)}.${+t.slice(5, 7)}.`;
+const bettenWort = n => stueck(n, 'Bett', 'Betten'), tageWort = n => stueck(n, 'Tag', 'Tage');
+// Belegte Betten an einem Tag: [Nummer, Preis]
+const belegteBetten = (o, t) => Array.from({ length: bettenZahl(o) }, (_, i) => [i + 1, o.monteurKalender?.[i + 1]?.[t]]).filter(x => x[1] != null);
+const tageText = (o, monat) => { const [j, m] = monat.split('-').map(Number), n = Array.from({ length: new Date(j, m, 0).getDate() }, (_, i) => belegteBetten(o, `${monat}-${String(i + 1).padStart(2, '0')}`)).filter(x => x.length).length; return n ? `an ${n} ${n === 1 ? 'Tag' : 'Tagen'} belegt` : 'nichts belegt'; };
+// Ein gemeinsamer Preis, sonst null
+const gleicherPreis = liste => liste.length && liste.every(p => p === liste[0]) ? liste[0] : null;
+// Nummern lesbar: 1 bis 7, 9
+const nummern = l => { const g = []; for (const n of l) { const z = g[g.length - 1]; if (z && z[1] === n - 1) z[1] = n; else g.push([n, n]); } return g.map(([a, b]) => a === b ? a : b === a + 1 ? `${a}, ${b}` : `${a} bis ${b}`).join(', '); };
+function bettenWahl(o) {
+  const kal = kale.monteur, n = bettenZahl(o);
+  kal.wahl = (kal.wahl || Array.from({ length: n }, (_, i) => i + 1)).filter(x => x <= n); kal.dauer ??= 1;
+  return kal;
+}
+function bettenKalender(o) {
+  const kal = bettenWahl(o), n = bettenZahl(o), [j, m] = kal.monat.split('-').map(Number);
+  const leer = (new Date(j, m - 1, 1).getDay() + 6) % 7, letzter = new Date(j, m, 0).getDate(), summe = R.belegt(o, kal.monat, 0, 'monteur')?.summe || 0;
+  const felder = Array.from({ length: letzter }, (_, i) => {
+    const t = `${kal.monat}-${String(i + 1).padStart(2, '0')}`, b = belegteBetten(o, t).length;
+    return `<button type="button" data-tag="${t}" aria-pressed="${b > 0}" class="${b && b < n ? 'teil ' : ''}${t === heute() ? 'heute ' : ''}${t === kal.tag ? 'gewaehlt' : ''}" aria-label="${i + 1}. ${monatsname(t)}, ${b ? `${b} von ${n} Betten belegt` : 'frei'}">${i + 1}<small>${b ? `${b}/${n}` : ''}</small></button>`;
+  }).join('');
+  const preise = kal.wahl.map(nr => R.preis(o, 'monteur', nr)), p = gleicherPreis(preise);
+  return `<h2>${KAL.monteur.titel}</h2><div class="karte kalender" data-kal="monteur">
+    <div class="paar zwei">${feld('bettenzahl', 'Wie viele Betten?', 'Betten', kal.wahl.length || '')}${feld('bettentage', 'Wie viele Tage?', 'Tage', kal.dauer || '')}</div>
+    <div><p class="welche">Welche Betten?</p><div class="wahl betten" role="group" aria-label="Welche Betten?">${Array.from({ length: n }, (_, i) => `<button type="button" data-nr="${i + 1}" aria-label="Bett ${i + 1}" aria-pressed="${kal.wahl.includes(i + 1)}">${i + 1}</button>`).join('')}</div></div>
+    ${feld('kalpreisM', 'Preis pro Bett und Tag', '€', fuerFeld(p, ''))}
+    <p class="hinweis los"><b>Jetzt den ersten Tag antippen.</b> Dann ist alles auf einmal eingetragen.</p>
+    <div class="monat"><button type="button" data-weiter="-1" aria-label="Voriger Monat">‹</button><strong>${monatsname(kal.monat)} ${j}</strong><button type="button" data-weiter="1" aria-label="Nächster Monat">›</button></div>
+    <div class="tage"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span>${'<i></i>'.repeat(leer)}${felder}</div>
+    <div class="tagfeld">${bettenTag(o)}</div>
+    <dl class="werte"><div class="summe"><dt>${monatsname(kal.monat)}, alle Betten<small>${tageText(o, kal.monat)}</small></dt><dd class="gut">${euro(summe)}</dd></div></dl>
+    <p class="hinweis">${n - 1}/${n} heißt: ${n - 1} von ${n} Betten sind belegt. Tipp einen belegten Tag an, um den Preis zu ändern oder Betten wieder frei zu machen. ${o.monteurKalender ? `Oben zählt, was im ${monatsname(heute())} im Kalender steht.` : 'Sobald hier etwas eingetragen ist, rechnet die App oben mit dem Kalender.'}</p></div>`;
+}
+// Alle Tage ab dem gewählten, für die gewählten Betten: was ist belegt, was frei?
+function bettenBereich(o, kal) {
+  const alle = kal.wahl.flatMap(nr => Array.from({ length: kal.dauer }, (_, i) => [nr, tagPlus(kal.tag, i)]));
+  return { belegt: alle.filter(([nr, t]) => o.monteurKalender?.[nr]?.[t] != null), frei: alle.filter(([nr, t]) => o.monteurKalender?.[nr]?.[t] == null) };
+}
+const spanne = kal => kal.dauer > 1 ? `${kurzTag(kal.tag)} bis ${kurzTag(tagPlus(kal.tag, kal.dauer - 1))}` : kurzTag(kal.tag);
+// Feld unter dem Kalender für den angetippten Tag
+function bettenTag(o) {
+  const kal = kale.monteur, da = kal.tag ? belegteBetten(o, kal.tag) : [];
+  if (!da.length) { kal.tag = null; return ''; }
+  const kopf = `<p><b>${kurzTag(kal.tag)}: ${da.length} von ${bettenZahl(o)} Betten belegt</b><br>${da.length === 1 ? 'Bett' : 'Betten'} ${nummern(da.map(x => x[0]))}</p>`;
+  if (!kal.wahl.length || !kal.dauer) return `<div class="tagpreis">${kopf}</div>`;
+  const { belegt, frei } = bettenBereich(o, kal), zahl = l => new Set(l.map(x => x[0])).size, preise = belegt.map(([nr, t]) => o.monteurKalender[nr][t]);
+  return `<div class="tagpreis">${kopf}
+    ${belegt.length ? feld('tagpreisM', `Preis pro Bett, ${spanne(kal)}`, '€', fuerFeld(gleicherPreis(preise), ''), gleicherPreis(preise) == null ? 'Die Betten haben verschiedene Preise. Was du hier eintippst, gilt für alle gewählten.' : '') : ''}
+    ${frei.length ? `<button type="button" class="knopf still" data-dazu>${bettenWort(zahl(frei))} dazu eintragen</button>` : ''}
+    ${belegt.length ? `<button type="button" class="knopf still" data-frei>${bettenWort(zahl(belegt))} frei machen</button>` : ''}</div>`;
+}
+function bettenTippen(o) {
+  const kal = bettenWahl(o), n = bettenZahl(o), k = seite.querySelector('.kalender[data-kal=monteur]'), f = id => k.querySelector('#' + id), preis = f('kalpreisM');
+  // Alles neu außer den Feldern oben, damit die Tastatur offen bleibt
+  const frisch = (mitTag = true) => { rundherum(o, 'monteur', k, ['.monat', '.tage', '.werte', ...(mitTag ? ['.tagfeld'] : [])]); };
+  const wahlZeigen = () => {
+    k.querySelectorAll('[data-nr]').forEach(b => b.setAttribute('aria-pressed', kal.wahl.includes(+b.dataset.nr)));
+    const p = kal.wahl.map(nr => R.preis(o, 'monteur', nr));
+    preis.value = fuerFeld(gleicherPreis(p), ''); preis.placeholder = p.some(x => x != null) && gleicherPreis(p) == null ? 'je nach Bett' : ''; fehler(preis, '');
+    k.querySelector('.tagfeld').innerHTML = bettenTag(o);
+  };
+  const aendern = tun => {
+    const alt = o.monteurKalender, kopie = JSON.parse(JSON.stringify(alt || {}));
+    tun(kopie); for (const nr of Object.keys(kopie)) if (!Object.keys(kopie[nr]).length) delete kopie[nr];
+    if (Object.keys(kopie).length) o.monteurKalender = kopie; else delete o.monteurKalender;
+    if (speichern()) return true;
+    if (alt) o.monteurKalender = alt; else delete o.monteurKalender;
+    return false;
+  };
+  const eintragen = t => {
+    if (!kal.wahl.length) { fehler(f('bettenzahl'), `Bitte 1 bis ${n} eintragen`); f('bettenzahl').focus(); return; }
+    if (!kal.dauer) { fehler(f('bettentage'), 'Bitte 1 bis 366 eintragen'); f('bettentage').focus(); return; }
+    if (kal.wahl.some(nr => !(R.preis(o, 'monteur', nr) > 0))) { fehler(preis, 'Erst den Preis pro Bett und Tag eintragen'); preis.focus(); return; }
+    kal.tag = t; const { frei, belegt } = bettenBereich(o, kal);
+    // Was schon belegt ist, behält seinen Preis
+    if (aendern(x => { for (const [nr, tag] of frei) (x[nr] ??= {})[tag] = R.preis(o, 'monteur', nr); })) melden(belegt.length ? 'Eingetragen. Schon Belegtes blieb, wie es war.' : `${bettenWort(kal.wahl.length)} für ${tageWort(kal.dauer)} eingetragen`);
+    frisch();
+  };
+  wahlZeigen();
+  k.addEventListener('input', e => {
+    const i = e.target, z = R.zahl(i.value);
+    if (i.id === 'bettenzahl') {
+      const gut = Number.isInteger(z) && z >= 1 && z <= n; fehler(i, i.value.trim() && !gut ? `Es gibt ${n} Betten` : '');
+      kal.wahl = gut ? Array.from({ length: z }, (_, x) => x + 1) : []; wahlZeigen();
+    } else if (i.id === 'bettentage') {
+      const gut = Number.isInteger(z) && z >= 1 && z <= 366; fehler(i, i.value.trim() && !gut ? 'Bitte 1 bis 366 eintragen' : '');
+      kal.dauer = gut ? z : 0; k.querySelector('.tagfeld').innerHTML = bettenTag(o);
+    } else if (i.id === 'kalpreisM') {
+      fehler(i, ''); if (!(z > 0) || !kal.wahl.length) return;
+      // Alle Betten: Preis für alle. Nur einige: eigener Preis für diese
+      if (kal.wahl.length === n) { o.monteurPreis = z; const rest = Object.entries(o.monteurPreise || {}).filter(([nr]) => +nr > n); if (rest.length) o.monteurPreise = Object.fromEntries(rest); else delete o.monteurPreise; }
+      else o.monteurPreise = { ...o.monteurPreise, ...Object.fromEntries(kal.wahl.map(nr => [nr, z])) };
+      if (speichern()) frisch(false);
+    } else if (i.id === 'tagpreisM') {
+      if (z == null) { fehler(i, ''); return; }
+      if (!(z >= 0)) { fehler(i, 'Bitte nur eine Zahl eingeben'); return; }
+      fehler(i, ''); const { belegt } = bettenBereich(o, kal);
+      if (aendern(x => { for (const [nr, t] of belegt) x[nr][t] = z; })) frisch(false);
+    }
+  });
+  k.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    let fokus;
+    if (b.dataset.nr) {
+      const nr = +b.dataset.nr; kal.wahl = kal.wahl.includes(nr) ? kal.wahl.filter(x => x !== nr) : [...kal.wahl, nr].sort((a, c) => a - c);
+      f('bettenzahl').value = kal.wahl.length || ''; fehler(f('bettenzahl'), ''); wahlZeigen(); return;
+    }
+    if (b.dataset.weiter) {
+      const [j, m] = kal.monat.split('-').map(Number), d = new Date(j, m - 1 + +b.dataset.weiter, 1);
+      kal.tag = null; kal.monat = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; frisch(); fokus = `[data-weiter="${b.dataset.weiter}"]`;
+    } else if (b.dataset.tag) {
+      // Freier Tag: gleich eintragen. Belegter Tag: nur zeigen, damit nichts aus Versehen dazukommt
+      const t = b.dataset.tag; fokus = `[data-tag="${t}"]`;
+      if (belegteBetten(o, t).length) { kal.tag = t; frisch(); } else { eintragen(t); if (document.activeElement?.matches('input')) return; }
+    } else if ('dazu' in b.dataset) { eintragen(kal.tag); if (document.activeElement?.matches('input')) return; }
+    else if ('frei' in b.dataset) {
+      const { belegt } = bettenBereich(o, kal); fokus = `[data-tag="${kal.tag}"]`;
+      if (aendern(x => { for (const [nr, t] of belegt) delete x[nr][t]; })) melden('Wieder frei');
+      frisch();
+    }
+    if (fokus) k.querySelector(fokus)?.focus({ preventScroll: true });
   });
 }
 

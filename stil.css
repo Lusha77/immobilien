@@ -182,6 +182,10 @@ progress { width: 100%; height: .5rem; accent-color: var(--akzent); }
 .tage .gewaehlt { box-shadow: 0 0 0 2px var(--karte), 0 0 0 4px var(--belegt); }
 .tagpreis { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .75rem; padding: .875rem; border-radius: .875rem; background: color-mix(in srgb, var(--belegt) 12%, var(--karte)); } .tagpreis .feld { flex: 1 1 9rem; margin: 0; } .kalender .tagpreis .knopf { flex: 0 1 auto; border: 1.5px solid var(--akzent); color: var(--akzent); }
 .einzeln h3 { font-size: 1.0625rem; margin-top: 1rem; } .einzeln .hinweis { margin: .15rem 0 .75rem; } .einzeln .paar { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
+.paar.zwei { grid-template-columns: 1fr 1fr; } .paar.zwei .feld { margin: 0; } .kalender > .feld { margin: 0; }
+.welche { font-weight: 600; margin: 0 0 .5rem; } .wahl.betten { grid-template-columns: repeat(auto-fill, minmax(3.25rem, 1fr)); }
+html .tage button.teil { background: color-mix(in srgb, var(--belegt) 30%, var(--karte)); color: inherit; }
+.tagfeld:empty { display: none; } .tagfeld .tagpreis p { flex: 1 1 100%; margin: 0; } .tagfeld .tagpreis .feld { flex: 1 1 100%; } .kalender .tagfeld .knopf { flex: 1 1 9rem; }
 .kalender { --belegt: var(--ferien); } .kalender[data-kal=monteur] { --belegt: var(--monteur); }
 
 /* Urteil: rot = Finger weg, grün = lohnt sich. Weiße Schrift, in Hell und Dunkel gleich */
