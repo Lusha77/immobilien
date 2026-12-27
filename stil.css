@@ -182,10 +182,12 @@ progress { width: 100%; height: .5rem; accent-color: var(--akzent); }
 .tage .gewaehlt { box-shadow: 0 0 0 2px var(--karte), 0 0 0 4px var(--belegt); }
 .tagpreis { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .75rem; padding: .875rem; border-radius: .875rem; background: color-mix(in srgb, var(--belegt) 12%, var(--karte)); } .tagpreis .feld { flex: 1 1 9rem; margin: 0; } .kalender .tagpreis .knopf { flex: 0 1 auto; border: 1.5px solid var(--akzent); color: var(--akzent); }
 .einzeln h3 { font-size: 1.0625rem; margin-top: 1rem; } .einzeln .hinweis { margin: .15rem 0 .75rem; } .einzeln .paar { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
-.paar.zwei { grid-template-columns: 1fr 1fr; } .paar.zwei .feld { margin: 0; } .kalender > .feld { margin: 0; }
-.welche { font-weight: 600; margin: 0 0 .5rem; } .wahl.betten { grid-template-columns: repeat(auto-fill, minmax(3.25rem, 1fr)); }
+.paar.zwei { grid-template-columns: 1fr 1fr; } .paar.zwei .feld { margin: 0; display: grid; grid-template-rows: subgrid; grid-row: span 4; } .paar.zwei label { align-self: end; } .kalender > .feld { margin: 0; }
+.welche summary { cursor: pointer; color: var(--akzent); font-weight: 600; min-height: 2rem; } .welche .hinweis { margin: 0 0 .75rem; } .wahl.betten { grid-template-columns: repeat(auto-fill, minmax(3.25rem, 1fr)); }
 html .tage button.teil { background: color-mix(in srgb, var(--belegt) 30%, var(--karte)); color: inherit; }
-.tagfeld:empty { display: none; } .tagfeld .tagpreis p { flex: 1 1 100%; margin: 0; } .tagfeld .tagpreis .feld { flex: 1 1 100%; } .kalender .tagfeld .knopf { flex: 1 1 9rem; }
+.waehlen button:disabled { opacity: .4; cursor: default; } .waehlen .ein:disabled { opacity: 1; background: var(--belegt); color: #fff; } .waehlen .dazwischen { background: color-mix(in srgb, var(--belegt) 30%, var(--karte)); }
+#blatt .schritt { margin: -.5rem 0 1rem; } #blatt .waehlen + .hinweis { margin: 1rem 0 0; } #blatt .waehlen ~ .knoepfe { margin-top: 1rem; }
+.kalender > .knopf { background: var(--akzent); color: var(--auf-akzent); } .tagfeld { display: grid; gap: .75rem; } .tagfeld:empty { display: none; } .ertrag { flex: 1 1 100%; margin: 0; } #blatt .ertrag dd { font-size: 1.25rem; } #blatt .ertrag .gut { font-size: 1.75rem; } #blatt .ertrag ~ .knoepfe .voll { flex: 1 1 100%; } .tagfeld .tagpreis p { flex: 1 1 100%; margin: 0; } .tagfeld .tagpreis .feld { flex: 1 1 100%; } .kalender .tagfeld .knopf { flex: 1 1 9rem; }
 .kalender { --belegt: var(--ferien); } .kalender[data-kal=monteur] { --belegt: var(--monteur); }
 
 /* Urteil: rot = Finger weg, grün = lohnt sich. Weiße Schrift, in Hell und Dunkel gleich */
