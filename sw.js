@@ -1,5 +1,5 @@
 // Bei jeder Änderung an der App VERSION erhöhen, sonst sieht er die neue Fassung nicht.
-const VERSION = 'immobilien-21';
+const VERSION = 'immobilien-22';
 const OCR = 'immo-ocr-1';
 const DATEIEN = ['./', 'index.html', 'stil.css', 'rechnen.js', 'auslesen.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(DATEIEN.map(d => new Request(d, { cache: 'reload' })))).then(() => self.skipWaiting())));

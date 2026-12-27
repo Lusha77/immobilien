@@ -48,12 +48,13 @@
   }
 
   // Belegte Nächte laut Kalender in einem Monat ('2026-12'). null = Kalender wird nicht benutzt.
-  // kalender = { '1': { '2026-12-24': 95 } }: Ferienwohnung → Nacht → Preis
-  function belegt(o, monat, nur) {
-    if (!(o.ferien > 0) || !o.kalender) return null;
+  // kalender (Ferienwohnungen) und monteurKalender (Zimmer) = { '1': { '2026-12-24': 95 } }: Nummer → Tag → Preis
+  function belegt(o, monat, nur, art = 'ferien') {
+    const eintraege = o[art === 'ferien' ? 'kalender' : 'monteurKalender'];
+    if (!(o[art] > 0) || !eintraege) return null;
     let naechte = 0, summe = 0, benutzt = false;
-    for (const [nr, tage] of Object.entries(o.kalender)) {
-      if (+nr > o.ferien) continue;
+    for (const [nr, tage] of Object.entries(eintraege)) {
+      if (+nr > o[art]) continue;
       for (const [tag, preis] of Object.entries(tage)) {
         benutzt = true;
         if (tag.startsWith(monat) && (!nur || +nr === nur)) { naechte++; summe += preis; }
@@ -64,7 +65,7 @@
 
   // Ein Objekt, Stand heute. In `fehlt` steht, was für ein ehrliches Ergebnis noch nötig ist.
   function objekt(o, heute) {
-    const kalender = belegt(o, heute.slice(0, 7)), ferien = kalender ? kalender.summe : kurzzeit(o, 'ferien'), monteur = kurzzeit(o, 'monteur');
+    const kalender = belegt(o, heute.slice(0, 7)), ferien = kalender ? kalender.summe : kurzzeit(o, 'ferien'), kalenderM = belegt(o, heute.slice(0, 7), 0, 'monteur'), monteur = kalenderM ? kalenderM.summe : kurzzeit(o, 'monteur');
     const miete = (o.miete || 0) + (ferien || 0) + (monteur || 0), kosten = o.kosten || 0, fehlt = [];
     if (o.miete == null && (o.wohnungen > 0 || ferien === 0 && monteur === 0 && !(o.eigen > 0))) fehlt.push(o.wohnungen > 0 ? 'Miete' : 'Einnahmen');
     if (ferien == null) fehlt.push('Ferienwohnungen');
@@ -79,7 +80,7 @@
     const zinsen = rate === 0 ? 0 : schuld != null && zinsBekannt ? Math.min(rate, schuld * o.zins / 1200) : null;
     const wert = o.wert ?? o.kaufpreis ?? null;
     return {
-      miete, ferien, monteur, kalender, einnahmenFehlen, fehlt, kosten, rate, schuld, wert, zinsen,
+      miete, ferien, monteur, kalender, kalenderM, ausKalender: !!(kalender || kalenderM), einnahmenFehlen, fehlt, kosten, rate, schuld, wert, zinsen,
       tilgung: zinsen == null ? null : rate - zinsen,
       uebrig: miete - kosten - rate,
       vermoegen: wert == null || schuld == null ? null : wert - schuld,
