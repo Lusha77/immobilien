@@ -30,6 +30,16 @@ function pruefen(d) {
     objekte: d.objekte.map((o, i) => {
       const n = { id: String(o.id || Date.now() + '-' + i), name: o.name, adresse: String(o.adresse || ''), notiz: String(o.notiz || ''), stand: /^\d{4}-\d\d-\d\d$/.test(o.stand) ? o.stand : heute() };
       for (const z of zahlen) n[z] = Number.isFinite(o[z]) ? o[z] : null;
+      for (const a of ['ferienPreise', 'monteurPreise']) {
+        const gut = Object.entries(o[a] && typeof o[a] === 'object' ? o[a] : {}).filter(([nr, p]) => /^[1-9]\d*$/.test(nr) && Number.isFinite(p) && p >= 0);
+        if (gut.length) n[a] = Object.fromEntries(gut);
+      }
+      const k = {};
+      for (const [nr, tage] of Object.entries(o.kalender && typeof o.kalender === 'object' ? o.kalender : {})) {
+        const gut = Object.entries(tage && typeof tage === 'object' ? tage : {}).filter(([t, p]) => /^\d{4}-\d\d-\d\d$/.test(t) && Number.isFinite(p) && p >= 0);
+        if (/^[1-9]\d*$/.test(nr) && gut.length) k[nr] = Object.fromEntries(gut);
+      }
+      if (Object.keys(k).length) n.kalender = k;
       return n;
     }),
   };
@@ -74,7 +84,7 @@ function mietbalken(w) {
     ${t.map(([k, v]) => `<div class="posten"><i class="${k}"></i>${NAMEN[k]}<b>${euro(v)}</b></div>`).join('')}
     ${Math.round(w.uebrig) < 0 ? `<p class="hinweis minus">Die Miete von ${euro(w.miete)} reicht nicht. Es fehlen ${euro(-w.uebrig)} im Monat.</p>` : `<p class="hinweis">Von ${euro(w.miete)} Miete im Monat, vor Steuern.</p>`}</div>`;
 }
-const zeilen = liste => liste.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
+const zeilen = liste => liste.map(([a, b]) => `<div><dt>${a}</dt><dd${b === 'fehlt' ? ' class="fehlend"' : ''}>${b}</dd></div>`).join('');
 const werte = liste => `<dl class="karte werte">${zeilen(liste)}</dl>`;
 
 const stueck = (n, ein, viele) => `${zahlText(n)} ${n === 1 ? ein : viele}`;
@@ -82,7 +92,7 @@ const ARTEN = [['wohnungen', 'Wohnung', 'Wohnungen'], ['ferien', 'Ferienwohnung'
 const einheiten = o => ARTEN.filter(([k]) => o[k] > 0).map(([k, a, b]) => `<span class="art"><i class="f-${k}"></i>${stueck(o[k], a, b)}</span>`).join('');
 // Eine Postleitzahl allein ist noch keine Straße mit Hausnummer
 const hatStrasse = o => /\d/.test(o.adresse.replace(/\b\d{5}\b/, ''));
-const ort = o => !o.adresse ? 'Adresse fehlt noch' : hatStrasse(o) ? esc(o.adresse).replace(/,\s*/, '<br>') : `${esc(o.adresse)}<br>Straße fehlt noch`;
+const ort = o => !o.adresse ? '<em class="fehlend">Adresse fehlt noch</em>' : hatStrasse(o) ? esc(o.adresse).replace(/,\s*/, '<br>') : `${esc(o.adresse)}<br><em class="fehlend">Straße fehlt noch</em>`;
 // Gezeichnetes Haus: ein Fenster je Wohnung, Farbe je Art
 function haus(o) {
   const f = ARTEN.flatMap(([k]) => Array(Math.min(12, Math.floor(o[k] || 0))).fill(k)).slice(0, 12), n = f.length;
@@ -96,7 +106,7 @@ function haus(o) {
 const LOEWE = '<svg class="loewe" viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" d="M24.0 2.5Q35.2 1.4 44.3 11.7Q40.7 11.7 38.2 11.4Q47.9 17.5 46.1 30.5Q43.6 27.4 41.8 25.0Q46.0 36.4 35.7 44.6Q35.7 40.4 35.7 37.5Q33.6 47.0 24.4 47.8Q24.2 47.0 24.0 47.5Q23.8 47.0 23.6 47.8Q14.4 47.0 12.3 37.5Q12.3 40.4 12.3 44.6Q2.0 36.4 6.2 25.0Q4.4 27.4 1.9 30.5Q0.1 17.5 9.8 11.4Q7.3 11.7 3.7 11.7Q12.8 1.4 24.0 2.5z"/><path class="gesicht" d="M15 17.5c-2.6-1-4.2 2.4-1.8 4.3.2 4.200 1.500 7.200 4.300 9.700 1.700 3.600 4 5 6.500 5s4.800-1.400 6.500-5c2.800-2.500 4.100-5.500 4.300-9.700 2.400-1.900.8-5.300-1.800-4.300-2.500-2.300-5.500-3.300-9-3.300s-6.500 1-9 3.300z"/><g class="zuege"><path class="voll" d="M20.300 26.800h7.400c.5 0 .7.6.3 1L24 31.200l-4-3.400c-.4-.4-.2-1 .3-1zM18.600 20.800l3 1.500-2.600.9zM29.400 20.800l-3 1.500 2.600.9z"/><path d="M24 31v1.800m0 0c-1 1.300-2.600 1.300-3.600.4m3.600-.4c1 1.300 2.600 1.300 3.600.4"/></g></svg>';
 // Alle Einnahmen zusammen: was an Kredit und Kosten weggeht und was übrig bleibt
 function gesamtbalken(ein, rate, kosten, u) {
-  if (!ein && !rate && !kosten) return `<div class="gesamt"><div class="kopfzeile"><span>Einnahmen im Monat</span><b>fehlen noch</b></div><div class="balken leerer"></div></div>`;
+  if (!ein && !rate && !kosten) return `<div class="gesamt"><div class="kopfzeile"><span>Einnahmen im Monat</span><b class="fehlend">fehlen noch</b></div><div class="balken leerer"></div></div>`;
   const t = [['rate', 'Kredit', rate], ['kosten', 'Kosten', kosten], ['uebrig', 'Übrig', Math.max(0, u)]].filter(x => x[2] >= .5);
   return `<div class="gesamt"><div class="kopfzeile"><span>Einnahmen im Monat</span><b>${euro(ein)}</b></div>
     <div class="balken" aria-hidden="true">${t.map(([k, , v]) => `<i class="${k}" style="flex:${v} 0 0"></i>`).join('')}</div>
@@ -115,7 +125,7 @@ function ueberblick() {
       <div class="knoepfe"><a class="knopf" href="#/neu">Objekt eintragen</a></div></div>${sicherung()}`;
   } else {
     const u = summe('uebrig'), sf = fehlt('schuld'), vf = fehlt('vermoegen');
-    seite.innerHTML = `<header class="kopf"><div class="gruss"><h1>Hallo${daten.name ? ' ' + esc(daten.name) : ''}</h1>${LOEWE}</div>${fertig.length ? `<p class="was">${u < -.5 ? 'Fehlt jeden Monat' : 'Bleibt jeden Monat übrig'}</p>
+    seite.innerHTML = `<header class="kopf"><div class="gruss"><h1>Hallo${daten.name ? ' ' + esc(daten.name) : ''}</h1>${LOEWE}</div>${fertig.length ? `<p class="was">${u < -.5 ? 'Fehlt' : 'Bleibt'} ${fertig.some(x => x.w.kalender) ? 'im ' + monatsname(heute()) : 'jeden Monat'}${u < -.5 ? '' : ' übrig'}</p>
       <div class="gross">${euro(Math.abs(u))}</div><p>aus ${fertig.length < alle.length ? fertig.length + ' von ' : ''}${alle.length} ${alle.length === 1 ? 'Objekt' : 'Objekten'}, vor Steuern</p>${gesamtbalken(summe('miete'), summe('rate'), summe('kosten'), u)}`
       : `${gesamtbalken(0, 0, 0, 0)}<p class="was">${alle.length === 1 ? 'Dein Objekt ist' : `Deine ${alle.length} Objekte sind`} eingetragen.</p><p>Tipp eins an und ergänze Einnahmen und Kredit. Dann siehst du hier, was jeden Monat übrig bleibt.</p>`}
       ${fertig.length && !(sf && vf) ? `<dl>
@@ -124,7 +134,7 @@ function ueberblick() {
       ${vf && fertig.length ? `<p class="hinweis">Bei ${vf} ${vf === 1 ? 'Objekt fehlt' : 'Objekten fehlen'} Wert oder Restschuld.</p>` : ''}
       ${erinnerung()}<h2>Deine Immobilien</h2>
       <ul class="liste">${alle.map(({ o, w }) => `<li><a href="#/objekt/${encodeURIComponent(o.id)}"><div class="oben">${haus(o)}<div><strong>${esc(o.name)}</strong><span>${ort(o)}</span><div class="arten">${einheiten(o)}</div></div></div>
-        ${w.fehlt.length ? `<div class="fuss">Angaben ergänzen<b aria-hidden="true">›</b></div>`
+        ${w.fehlt.length ? `<div class="fuss offen"><span>Fehlt noch: ${w.fehlt.join(', ')}</span><b aria-hidden="true">›</b></div>`
         : `<div class="fuss zahlen"><span>Einnahmen<b>${euro(w.miete)}</b></span><span>Abzüge<b>${euro(-(w.kosten + w.rate))}</b></span><span>${Math.round(w.uebrig) < 0 ? 'Fehlt' : 'Bleibt übrig'}<b class="${Math.round(w.uebrig) < 0 ? 'minus' : 'gut'}">${euro(Math.abs(w.uebrig))}</b></span></div>`}</a></li>`).join('')}</ul>
       <div class="knoepfe"><a class="knopf" href="#/neu">Objekt eintragen</a></div>${sicherung()}`;
   }
@@ -135,7 +145,7 @@ function ueberblick() {
 }
 // Erinnerung an die Sicherung: zum ersten Mal nach einer Woche, danach monatlich, und nur wenn sich etwas geändert hat
 const inTagen = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const inhalt = () => { let h = 0; for (const c of JSON.stringify([daten.objekte, daten.verlauf])) h = Math.imul(h, 31) + c.charCodeAt(0) | 0; return String(h); };
+const inhalt = () => { let h = 0; for (const c of JSON.stringify([pruefen(daten).objekte, daten.verlauf])) h = Math.imul(h, 31) + c.charCodeAt(0) | 0; return String(h); };
 const faellig = () => daten.objekte.length > 0 && !!daten.erinnern && heute() >= daten.erinnern && daten.gesichert !== inhalt();
 const erinnerung = () => !faellig() ? '' : `<section class="erinnerung" aria-label="Erinnerung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.500c0 4.300 2.900 7.700 7 9.500 4.100-1.800 7-5.200 7-9.500V6zM12 8v6.500m-2.800-2.700L12 14.600l2.800-2.800"/></svg>
   <div><strong>Zeit für eine Sicherung</strong><p>${daten.gesichertAm ? `Deine letzte ist vom ${datum(daten.gesichertAm)}.` : 'Du hast noch keine gespeichert.'} Mit einer neuen Sicherung ist nichts verloren, wenn mal etwas mit dem Handy ist.</p></div>
@@ -169,30 +179,124 @@ async function laden(e) {
 }
 
 /* ---------- Ein Objekt ---------- */
-const kurz = (n, ein, viele, preis, tage, wort, summe) => [`${n == null ? viele : stueck(n, ein, viele)}${summe == null ? '' : `<small>je ${zahlText(preis, preis % 1 ? 2 : 0)}\u00a0€, ${zahlText(tage, tage % 1 ? 1 : 0)} ${wort} belegt</small>`}`, summe == null ? 'fehlt' : 'rund ' + euro(summe)];
+const kurz = (o, art, ein, viele, wort, summe) => {
+  const n = o[art], tage = o[art + 'Tage'], preise = summe == null ? [] : Array.from({ length: Math.min(200, Math.max(1, Math.floor(n))) }, (_, i) => R.preis(o, art, i + 1));
+  const p = x => zahlText(x, x % 1 ? 2 : 0), von = Math.min(...preise), bis = Math.max(...preise);
+  return [`${n == null ? viele : stueck(n, ein, viele)}${summe == null ? '' : `<small>je ${von === bis ? p(von) : `${p(von)} bis ${p(bis)}`}\u00a0€, ${zahlText(tage, tage % 1 ? 1 : 0)} ${wort} belegt</small>`}`, summe == null ? 'fehlt' : 'rund ' + euro(summe)];
+};
 function objektSeite(o) {
+  seite.innerHTML = objektHtml(o);
+  if (o.ferien > 0) kalenderTippen(o);
+}
+function objektHtml(o) {
   const w = R.objekt(o, heute());
   const fehlbetrag = Math.round(w.uebrig) < 0, einnahmen = [
     ...(o.wohnungen > 0 || o.miete != null ? [[o.wohnungen > 0 ? stueck(o.wohnungen, 'Wohnung', 'Wohnungen') : 'Feste Miete', euro(o.miete)]] : []),
-    ...(w.ferien !== 0 || o.ferien > 0 ? [kurz(o.ferien, 'Ferienwohnung', 'Ferienwohnungen', o.ferienPreis, o.ferienTage, 'Nächte', w.ferien)] : []),
-    ...(w.monteur !== 0 || o.monteur > 0 ? [kurz(o.monteur, 'Monteurzimmer', 'Monteurzimmer', o.monteurPreis, o.monteurTage, 'Tage', w.monteur)] : [])];
+    ...(w.ferien !== 0 || o.ferien > 0 ? [w.kalender ? [`${stueck(o.ferien, 'Ferienwohnung', 'Ferienwohnungen')}<small>${monatsname(heute())} laut Kalender: ${naechte(w.kalender.naechte)}</small>`, euro(w.ferien)] : kurz(o, 'ferien', 'Ferienwohnung', 'Ferienwohnungen', 'Nächte', w.ferien)] : []),
+    ...(w.monteur !== 0 || o.monteur > 0 ? [kurz(o, 'monteur', 'Monteurzimmer', 'Monteurzimmer', 'Tage', w.monteur)] : [])];
   if (o.eigen > 0) einnahmen.push([stueck(o.eigen, 'Wohnung Eigenbedarf', 'Wohnungen Eigenbedarf'), 'ohne Miete']);
   const da = einnahmen.some(x => x[1] !== 'fehlt');
   const kredit = [['Kreditrate im Monat', w.fehlt.includes('Kreditrate') ? 'fehlt' : euro(w.rate)], ['Noch offen (heute, gerechnet)', euro(w.schuld)], ['Zinssatz', o.zins == null ? 'fehlt' : zahlText(o.zins, 2) + ' %'], ['Abbezahlt in', dauer(w.restMonate)], ['Kaufpreis', euro(o.kaufpreis)], ['Heutiger Wert', euro(o.wert)], ['Gehört schon dir', euro(w.vermoegen)]].filter(x => x[1] !== 'fehlt');
   const link = `#/bearbeiten/${encodeURIComponent(o.id)}`;
-  seite.innerHTML = `<header class="kopf"><a class="zurueck" href="#/">‹ Überblick</a><div class="oben">${haus(o)}<div><h1>${esc(o.name)}</h1><p>${ort(o)}</p></div></div>
+  return `<header class="kopf"><a class="zurueck" href="#/">‹ Überblick</a><div class="oben">${haus(o)}<div><h1>${esc(o.name)}</h1><p>${ort(o)}</p></div></div>
     ${w.fehlt.length ? `<p class="was">Wie viel bleibt übrig?</p><p>Dafür fehlt noch: ${w.fehlt.join(', ')}.</p><div class="knoepfe"><a class="knopf hell" href="${link}">Angaben ergänzen</a></div>`
-    : `<p class="was">${fehlbetrag ? 'Fehlt jeden Monat' : 'Bleibt jeden Monat übrig'}</p><div class="gross">${euro(Math.abs(w.uebrig))}</div><p>${fehlbetrag ? 'Das sind' : 'Macht'} ${euro(Math.abs(w.uebrig) * 12)} im Jahr, vor Steuern</p>`}</header>
+    : `<p class="was">${fehlbetrag ? 'Fehlt' : 'Bleibt'} ${w.kalender ? 'im ' + monatsname(heute()) : 'jeden Monat'}${fehlbetrag ? '' : ' übrig'}</p><div class="gross">${euro(Math.abs(w.uebrig))}</div><p>${w.kalender ? 'Vor Steuern' : `${fehlbetrag ? 'Das sind' : 'Macht'} ${euro(Math.abs(w.uebrig) * 12)} im Jahr, vor Steuern`}</p>`}</header>
     ${w.fehlt.length && !da ? '' : `<h2>${w.fehlt.length ? 'Einnahmen im Monat' : 'Abrechnung im Monat'}</h2>
     <div class="karte">${w.fehlt.length ? '' : balken(w)}<dl class="werte">${zeilen(einnahmen)}${w.fehlt.length ? '' : `
       <div class="summe"><dt>Einnahmen</dt><dd>${euro(w.miete)}</dd></div>
       ${teile(w).filter(([k]) => k !== 'uebrig').map(([k, v]) => `<div><dt><i class="${k}"></i>${NAMEN[k]}</dt><dd>${euro(-v)}</dd></div>`).join('')}
       <div class="summe"><dt>${fehlbetrag ? '' : '<i class="uebrig"></i>'}${fehlbetrag ? 'Fehlt' : 'Bleibt übrig'}</dt><dd class="${fehlbetrag ? 'minus' : 'gut'}">${euro(Math.abs(w.uebrig))}</dd></div>`}</dl></div>`}
     ${w.tilgung >= .5 && !w.fehlt.length ? `<p class="hinweis">Die Tilgung ist nicht weg: Um ${euro(w.tilgung)} sinken diesen Monat deine Schulden.</p>` : ''}
+    ${o.ferien > 0 ? kalender(o) : ''}
     ${kredit.length ? `<h2>Kredit und Wert</h2>${werte(kredit)}` : ''}
     ${w.schuld > 0 ? `<p class="hinweis">Gerechnet ab ${euro(o.restschuld)} am ${datum(o.stand)}, bei gleichem Zins und gleicher Rate. Genau steht es auf dem Kontoauszug der Bank.</p>` : ''}
     ${o.notiz ? `<h2>Notiz</h2><div class="karte" style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(o.notiz)}</div>` : ''}
     <div class="knoepfe"><a class="knopf" href="${link}">Bearbeiten</a>${hatStrasse(o) ? `<a class="knopf still" href="https://maps.apple.com/?q=${encodeURIComponent(o.adresse)}" target="_blank" rel="noopener noreferrer">Auf der Karte zeigen</a>` : ''}</div>`;
+}
+
+/* ---------- Kalender der Ferienwohnungen ---------- */
+const monatsname = t => new Date(+t.slice(0, 4), t.slice(5, 7) - 1, 1).toLocaleDateString('de-DE', { month: 'long' });
+const naechte = n => `${n} ${n === 1 ? 'Nacht' : 'Nächte'} belegt`;
+let kal = {};
+function kalender(o) {
+  if (kal.id !== o.id) {
+    kal = { id: o.id, nr: 1, monat: heute().slice(0, 7) };
+  }
+  if (kal.nr > o.ferien) kal.nr = 1;
+  const [j, m] = kal.monat.split('-').map(Number), tage = o.kalender?.[kal.nr] || {}, zahl = Math.min(30, Math.floor(o.ferien));
+  const leer = (new Date(j, m - 1, 1).getDay() + 6) % 7, letzter = new Date(j, m, 0).getDate();
+  const eine = R.belegt(o, kal.monat, kal.nr) || { naechte: 0, summe: 0 }, alle = R.belegt(o, kal.monat) || eine;
+  const felder = Array.from({ length: letzter }, (_, i) => {
+    const t = `${kal.monat}-${String(i + 1).padStart(2, '0')}`, p = tage[t], da = p != null;
+    return `<button type="button" data-tag="${t}" aria-pressed="${da}"${t === heute() || t === kal.tag ? ` class="${t === heute() ? 'heute ' : ''}${t === kal.tag ? 'gewaehlt' : ''}"` : ''} aria-label="${i + 1}. ${monatsname(t)}, ${da ? `belegt, ${euro(p)}` : 'frei'}">${i + 1}<small>${da ? zahlText(Math.round(p)) + '\u00a0€' : ''}</small></button>`;
+  }).join('');
+  if (tage[kal.tag] == null) kal.tag = null;
+  return `<h2>Kalender Ferienwohnungen</h2><div class="karte kalender">
+    ${zahl > 1 ? `<div class="wahl" role="group" aria-label="Ferienwohnung">${Array.from({ length: zahl }, (_, i) => `<button type="button" data-nr="${i + 1}" aria-pressed="${kal.nr === i + 1}">Wohnung ${i + 1}</button>`).join('')}</div>` : ''}
+    ${feld('kalpreis', zahl > 1 ? `Preis pro Nacht, Wohnung ${kal.nr}` : 'Preis pro Nacht', '€', fuerFeld(R.preis(o, 'ferien', kal.nr), ''), 'Wird beim Antippen eingesetzt. Danach kannst du jeden Tag einzeln ändern.')}
+    <div class="monat"><button type="button" data-weiter="-1" aria-label="Voriger Monat">‹</button><strong>${monatsname(kal.monat)} ${j}</strong><button type="button" data-weiter="1" aria-label="Nächster Monat">›</button></div>
+    <div class="tage"><span>Mo</span><span>Di</span><span>Mi</span><span>Do</span><span>Fr</span><span>Sa</span><span>So</span>${'<i></i>'.repeat(leer)}${felder}</div>
+    ${kal.tag ? `<div class="tagpreis">${feld('tagpreis', `Preis am ${+kal.tag.slice(8)}.${+kal.tag.slice(5, 7)}.`, '€', fuerFeld(tage[kal.tag], ''))}<button type="button" class="knopf still" data-frei>Wieder frei</button></div>` : ''}
+    <dl class="werte"><div class="summe"><dt>${zahl > 1 ? `Wohnung ${kal.nr}` : monatsname(kal.monat)}<small>${naechte(eine.naechte)}</small></dt><dd class="gut">${euro(eine.summe)}</dd></div>
+    ${zahl > 1 ? `<div><dt>Alle ${zahl} zusammen<small>${naechte(alle.naechte)}</small></dt><dd>${euro(alle.summe)}</dd></div>` : ''}</dl>
+    <p class="hinweis">Tipp auf einen Tag, dann ist er belegt. Tipp ihn noch mal an, um seinen Preis zu ändern oder ihn wieder frei zu machen. ${o.kalender ? `Oben zählt, was im ${monatsname(heute())} im Kalender steht.` : 'Sobald hier etwas eingetragen ist, rechnet die App oben mit dem Kalender.'}</p></div>`;
+}
+function kalenderTippen(o) {
+  const k = seite.querySelector('.kalender'), preis = k.querySelector('#kalpreis');
+  // Neu zeichnen, ohne dass der Kalender unter dem Finger wegrutscht
+  const neu = wahl => {
+    const vorher = k.getBoundingClientRect().top; objektSeite(o);
+    const n = seite.querySelector('.kalender'); scrollBy({ top: n.getBoundingClientRect().top - vorher, behavior: 'instant' });
+    n.querySelector(wahl)?.focus({ preventScroll: true });
+  };
+  // Der Preis oben gehört zur gewählten Wohnung und wird gleich gemerkt
+  preis.addEventListener('input', () => {
+    const p = R.zahl(preis.value); fehler(preis, '');
+    if (!(p > 0)) return;
+    if (o.ferien === 1) o.ferienPreis = p; else o.ferienPreise = { ...o.ferienPreise, [kal.nr]: p };
+    if (speichern()) auffrischen();
+  });
+  const sichernOder = alt => { if (speichern()) return true; if (alt) o.kalender = alt; else delete o.kalender; return false; };
+  // Preis eines Tages: Summen laufen beim Tippen mit, das Feld selbst bleibt stehen (sonst geht die Tastatur zu)
+  const einer = k.querySelector('#tagpreis');
+  einer?.addEventListener('input', () => {
+    const p = R.zahl(einer.value);
+    if (p == null) { fehler(einer, ''); return; }
+    if (!(p >= 0)) { fehler(einer, 'Bitte nur eine Zahl eingeben'); return; }
+    fehler(einer, ''); const alt = o.kalender;
+    o.kalender = { ...alt, [kal.nr]: { ...alt[kal.nr], [kal.tag]: p } };
+    if (sichernOder(alt)) auffrischen();
+  });
+  // Leer gelassen: der alte Preis gilt weiter und steht wieder da
+  einer?.addEventListener('blur', () => { if (!einer.value.trim() && kal.tag) einer.value = fuerFeld(o.kalender[kal.nr][kal.tag], ''); });
+  function auffrischen() {
+    const t = document.createElement('template'); t.innerHTML = objektHtml(o);
+    const nk = t.content.querySelector('.kalender'), neue = [...t.content.children], i = neue.indexOf(nk), oben = k.getBoundingClientRect().top;
+    [...seite.children].forEach(e => { if (e !== k) e.remove(); });
+    k.before(...neue.slice(0, i)); k.after(...neue.slice(i + 1));
+    scrollBy({ top: k.getBoundingClientRect().top - oben, behavior: 'instant' });
+    for (const w of ['.tage', '.werte']) k.querySelector(w).replaceWith(nk.querySelector(w));
+  }
+  k.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.nr) { kal.nr = +b.dataset.nr; kal.tag = null; return neu(`[data-nr="${kal.nr}"]`); }
+    if (b.dataset.weiter) {
+      const [j, m] = kal.monat.split('-').map(Number), d = new Date(j, m - 1 + +b.dataset.weiter, 1);
+      kal.tag = null; kal.monat = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; return neu(`[data-weiter="${b.dataset.weiter}"]`);
+    }
+    const frei = 'frei' in b.dataset, t = frei ? kal.tag : b.dataset.tag, alt = o.kalender, kopie = JSON.parse(JSON.stringify(alt || {})), tage = kopie[kal.nr] ??= {};
+    if (frei) { delete tage[t]; kal.tag = null; }
+    else if (tage[t] != null) { kal.tag = t; return neu(`[data-tag="${t}"]`); }
+    else {
+      const p = R.zahl(preis.value);
+      if (!(p > 0)) { fehler(preis, 'Erst den Preis pro Nacht eintragen'); preis.focus(); return; }
+      tage[t] = p; kal.tag = t;
+    }
+    if (!Object.keys(tage).length) delete kopie[kal.nr];
+    if (Object.keys(kopie).length) o.kalender = kopie; else delete o.kalender;
+    sichernOder(alt);
+    neu(`[data-tag="${t}"]`);
+  });
 }
 
 /* ---------- Felder ---------- */
@@ -206,6 +310,18 @@ function lesen(input) {
   const schlecht = n != null && !(n >= 0);
   fehler(input, schlecht ? 'Bitte nur eine Zahl eingeben' : '');
   return schlecht ? NaN : n;
+}
+// Was noch gebraucht wird: leicht rot, mit „fehlt noch“ im leeren Feld, sonst am Namen
+function fehltNoch(form, liste) {
+  form.querySelectorAll('.feld').forEach(f => {
+    const i = f.querySelector('input, select, textarea'), l = f.querySelector('label');
+    if (!i || !l) return;
+    const leer = !i.value.trim(), text = (leer || i.name === 'adresse') && liste[i.name], imFeld = text && leer && i.matches('input');
+    f.classList.toggle('offen', !!text);
+    if (i.matches('input')) { i.dataset.sonst ??= i.placeholder; i.placeholder = imFeld ? 'fehlt noch' : i.dataset.sonst; }
+    if (text && !imFeld) l.dataset.fehlt = text; else delete l.dataset.fehlt;
+    if (imFeld && text !== 'fehlt noch') f.dataset.tipp = text; else delete f.dataset.tipp;
+  });
 }
 function fehler(input, text) {
   const f = input.closest('.feld'); let s = f.querySelector('.fehler');
@@ -229,8 +345,8 @@ function formular(o, neu) {
   seite.innerHTML = `<div class="titel"><a class="zurueck" href="${neu ? '#/' : '#/objekt/' + encodeURIComponent(o.id)}">‹ Zurück</a><h1>${neu ? 'Objekt eintragen' : 'Objekt bearbeiten'}</h1><p>Nur der Name muss sein. Den Rest kannst du später ergänzen.</p></div>
     <form novalidate class="bloecke"><section>${textfeld('name', 'Name', o.name, 'z. B. Wohnung Lindenstraße')}${textfeld('adresse', 'Adresse', o.adresse, 'Straße, Ort')}</section>
     <section><h2>Wohnungen, fest vermietet</h2><div class="paar">${f('wohnungen', 'Anzahl', 'Stück')}${f('miete', 'Kaltmiete im Monat', '€', 'Alle zusammen, ohne Nebenkosten')}</div>${f('eigen', 'Eigenbedarf', 'Stück', 'Wohnungen, in denen du selbst wohnst. Oben nicht mitzählen.')}</section>
-    <details${o.ferien > 0 ? ' open' : ''}><summary>Ferienwohnungen</summary>${f('ferien', 'Anzahl', 'Stück', 'Ist eine fest vermietet? Dann zähl sie oben bei den Wohnungen mit.')}<div class="paar">${f('ferienPreis', 'Preis pro Nacht', '€', 'Für eine Ferienwohnung')}${f('ferienTage', 'Belegt im Monat', 'Nächte', 'Im Schnitt, pro Ferienwohnung')}</div></details>
-    <details${o.monteur > 0 ? ' open' : ''}><summary>Monteurzimmer</summary>${f('monteur', 'Anzahl', 'Stück', 'Zimmer oder Betten, je nachdem, was du einzeln abrechnest')}<div class="paar">${f('monteurPreis', 'Preis pro Tag', '€', 'Für ein Zimmer oder Bett')}${f('monteurTage', 'Belegt im Monat', 'Tage', 'Im Schnitt, pro Zimmer oder Bett')}</div></details>
+    <details${o.ferien > 0 ? ' open' : ''}><summary>Ferienwohnungen</summary>${f('ferien', 'Anzahl', 'Stück', 'Ist eine fest vermietet? Dann zähl sie oben bei den Wohnungen mit.')}<div class="paar">${f('ferienPreis', 'Preis pro Nacht', '€')}${f('ferienTage', 'Belegt im Monat', 'Nächte', 'Im Schnitt, pro Ferienwohnung')}</div><div class="einzeln" data-art="ferien"></div><p class="hinweis">Genauer geht es mit dem Kalender. Du findest ihn nach dem Speichern auf der Seite des Hauses.</p></details>
+    <details${o.monteur > 0 ? ' open' : ''}><summary>Monteurzimmer</summary>${f('monteur', 'Anzahl', 'Stück', 'Zimmer oder Betten, je nachdem, was du einzeln abrechnest')}<div class="paar">${f('monteurPreis', 'Preis pro Tag', '€')}${f('monteurTage', 'Belegt im Monat', 'Tage', 'Im Schnitt, pro Zimmer oder Bett')}</div><div class="einzeln" data-art="monteur"></div></details>
     <section><h2>Ausgaben im Monat</h2>${f('kosten', 'Kosten, die du selbst zahlst', '€', 'Zum Beispiel Verwaltung und Rücklage')}${f('rate', 'Kreditrate an die Bank', '€', 'Zinsen und Tilgung zusammen')}</section>
     <section><h2>Kredit</h2><div class="paar">${f('restschuld', 'Restschuld', '€', '0, wenn abbezahlt')}<div class="feld"><label for="stand">Restschuld am</label><div class="eingabe"><input type="date" id="stand" name="stand" value="${esc(o.stand || heute())}" max="${heute()}"></div></div></div>
     ${f('zins', 'Zinssatz im Jahr', '%', 'Damit rechnet die App die Restschuld jeden Monat weiter.')}</section>
@@ -240,20 +356,50 @@ function formular(o, neu) {
   const form = seite.querySelector('form');
   // Angefangenes bleibt erhalten, auch wenn die App geschlossen wird
   const merken = () => { daten.entwuerfe[schluessel] = Object.fromEntries([...form.elements].filter(i => i.name).map(i => [i.name, i.value])); speichern(); };
+  // Ab zwei Wohnungen oder Zimmern: für jede ein eigenes Preisfeld
+  const einzeln = (werte = {}) => form.querySelectorAll('.einzeln').forEach(b => {
+    const a = b.dataset.art, n = R.zahl(form.elements[a].value), anzahl = n >= 2 ? Math.min(60, Math.floor(n)) : 0;
+    if (b.querySelectorAll('input').length !== anzahl) {
+      const merk = JSON.parse(b.dataset.merk || '{}'); b.querySelectorAll('input').forEach(i => { merk[i.name] = i.value; }); b.dataset.merk = JSON.stringify(merk);
+      const wert = nr => { const k = `${a}Preis_${nr}`; return werte[k] ?? merk[k] ?? fuerFeld(o[a + 'Preise']?.[nr], ''); };
+      b.innerHTML = !anzahl ? '' : `<h3>Eigener Preis je ${a === 'ferien' ? 'Wohnung' : 'Zimmer'}</h3><p class="hinweis">Leer heißt: Der Preis oben gilt.</p><div class="paar">${Array.from({ length: anzahl }, (_, i) => feld(`${a}Preis_${i + 1}`, `${a === 'ferien' ? 'Wohnung' : 'Zimmer'} ${i + 1}`, '€', wert(i + 1))).join('')}</div>`;
+    }
+    b.querySelectorAll('input').forEach(i => { i.dataset.sonst = i.placeholder = form.elements[a + 'Preis'].value; });
+  });
   if (entwurf) {
     for (const [k, v] of Object.entries(entwurf)) { const i = form.elements.namedItem(k); if (i) i.value = v; }
     form.querySelectorAll('details').forEach(d => { if ([...d.querySelectorAll('input')].some(i => i.value)) d.open = true; });
     form.insertAdjacentHTML('beforebegin', '<div class="entwurf"><p>Deine angefangenen Eingaben sind noch da. Zum Übernehmen unten auf „Speichern“ tippen.</p><button type="button" class="knopf still">Verwerfen</button></div>');
     seite.querySelector('.entwurf button').onclick = () => { delete daten.entwuerfe[schluessel]; speichern(); formular(neu ? {} : o, neu); };
   } else if (neu && Object.keys(o).length) merken();
+  einzeln(entwurf);
+  form.addEventListener('input', () => einzeln());
   form.addEventListener('input', merken);
+  const offen = () => {
+    const z = k => R.zahl(form.elements[k].value), l = { name: 'fehlt noch' }, da = k => z(k) > 0, noch = 'fehlt noch';
+    if (!hatStrasse({ adresse: form.elements.adresse.value })) l.adresse = form.elements.adresse.value.trim() ? 'Straße fehlt noch' : noch;
+    for (const a of ['ferien', 'monteur']) if ([a, a + 'Preis', a + 'Tage'].some(da) && !(a === 'ferien' && o.kalender && da('ferien'))) for (const k of [a, a + 'Preis', a + 'Tage']) l[k] = noch;
+    // Hat jede ihren eigenen Preis, braucht es den für alle nicht
+    form.querySelectorAll('.einzeln').forEach(b => { const i = [...b.querySelectorAll('input')]; if (i.length && i.every(x => x.value.trim())) delete l[b.dataset.art + 'Preis']; });
+    if (da('wohnungen')) l.miete = noch;
+    else if (!da('ferien') && !da('monteur') && !da('eigen')) l.miete = 'Oder unten Ferienwohnungen oder Monteurzimmer eintragen';
+    if (z('restschuld') !== 0) l.rate = l.restschuld = l.zins = noch;
+    fehltNoch(form, l);
+  };
+  form.addEventListener('input', offen); offen();
   form.onsubmit = e => {
     e.preventDefault();
     const n = { id: o.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
     let erstes = null;
     form.querySelectorAll('[data-zahl]').forEach(i => { n[i.name] = lesen(i); if (i.name.endsWith('Tage') && n[i.name] > 31) { fehler(i, 'Höchstens 31'); n[i.name] = NaN; } if (Number.isNaN(n[i.name])) erstes ??= i; });
+    for (const a of ['ferien', 'monteur']) {
+      const anzahl = n[a] >= 2 ? n[a] : 0, preise = Object.fromEntries(Object.entries(o[a + 'Preise'] || {}).filter(([nr]) => +nr > anzahl));
+      for (const k of Object.keys(n)) if (k.startsWith(a + 'Preis_')) { if (n[k] != null) preise[k.split('_')[1]] = n[k]; delete n[k]; }
+      if (Object.keys(preise).length) n[a + 'Preise'] = preise;
+    }
     const el = form.elements, name = el.namedItem('name');
     n.name = name.value.trim(); n.adresse = el.adresse.value.trim(); n.notiz = el.notiz.value.trim();
+    if (o.kalender) n.kalender = o.kalender;
     n.stand = el.stand.value && el.stand.value <= heute() ? el.stand.value : heute();
     fehler(name, n.name ? '' : 'Bitte einen Namen eingeben'); if (!n.name) erstes = name;
     if (erstes) { const zu = erstes.closest('details'); if (zu) zu.open = true; erstes.focus(); return; }
@@ -422,7 +568,9 @@ function rechner() {
   const rechne = () => {
     const e = {}; let falsch = false;
     form.querySelectorAll('[data-zahl]').forEach(i => { const n = R.zahl(i.value, i.dataset.zahl === '%'); e[i.name] = n; if (n != null && !(n >= 0)) falsch = true; });
-    const fehlen = wasFehlt(e);
+    const fehlen = wasFehlt(e), offen = Object.fromEntries(FEHLT.map(([k]) => [k === 'steuer' ? 'land' : k, 'fehlt noch']));
+    if (e.steuer != null) delete offen.land;
+    fehltNoch(form, offen);
     const kurz = document.getElementById('kurz'), erg = document.getElementById('ergebnis');
     if (falsch || fehlen.length) {
       kurz.innerHTML = `<span>${falsch ? 'Eine Eingabe ist keine Zahl' : 'Fehlt noch: ' + fehlen.join(', ')}</span>`; erg.innerHTML = ''; return;

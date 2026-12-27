@@ -30,15 +30,41 @@
     return i === 0 ? Math.ceil(schuld / rate) : Math.ceil(-Math.log(1 - schuld * i / rate) / Math.log(1 + i));
   }
 
-  // Vermietung pro Nacht oder Tag: Anzahl × Preis × belegte Tage. 0 = gibt es nicht, null = Angaben fehlen
-  function kurzzeit(anzahl, preis, tage) {
-    if (anzahl === 0 || anzahl == null && preis == null && tage == null) return 0;
-    return anzahl == null || preis == null || tage == null ? null : anzahl * preis * tage;
+  // Preis einer Ferienwohnung oder eines Monteurzimmers: eigener Preis (ferienPreise = { '2': 95 }), sonst der für alle
+  function preis(o, art, nr) {
+    const eigen = o[art + 'Preise']?.[nr], alle = o[art + 'Preis'];
+    return (o[art] === 1 ? alle ?? eigen : eigen ?? alle) ?? null;
+  }
+
+  // Vermietung pro Nacht oder Tag: Summe der Preise × belegte Tage. 0 = gibt es nicht, null = Angaben fehlen
+  function kurzzeit(o, art) {
+    const n = o[art], tage = o[art + 'Tage'], alle = o[art + 'Preis'];
+    if (n === 0 || n == null && alle == null && tage == null) return 0;
+    if (n == null || tage == null) return null;
+    if (n === 1) return preis(o, art, 1) == null ? null : preis(o, art, 1) * tage;
+    const eigene = Object.entries(o[art + 'Preise'] || {}).filter(([nr]) => +nr <= n), rest = n - eigene.length;
+    if (rest > 0 && alle == null) return null;
+    return (eigene.reduce((s, x) => s + x[1], 0) + rest * (alle || 0)) * tage;
+  }
+
+  // Belegte Nächte laut Kalender in einem Monat ('2026-12'). null = Kalender wird nicht benutzt.
+  // kalender = { '1': { '2026-12-24': 95 } }: Ferienwohnung → Nacht → Preis
+  function belegt(o, monat, nur) {
+    if (!(o.ferien > 0) || !o.kalender) return null;
+    let naechte = 0, summe = 0, benutzt = false;
+    for (const [nr, tage] of Object.entries(o.kalender)) {
+      if (+nr > o.ferien) continue;
+      for (const [tag, preis] of Object.entries(tage)) {
+        benutzt = true;
+        if (tag.startsWith(monat) && (!nur || +nr === nur)) { naechte++; summe += preis; }
+      }
+    }
+    return benutzt ? { naechte, summe } : null;
   }
 
   // Ein Objekt, Stand heute. In `fehlt` steht, was für ein ehrliches Ergebnis noch nötig ist.
   function objekt(o, heute) {
-    const ferien = kurzzeit(o.ferien, o.ferienPreis, o.ferienTage), monteur = kurzzeit(o.monteur, o.monteurPreis, o.monteurTage);
+    const kalender = belegt(o, heute.slice(0, 7)), ferien = kalender ? kalender.summe : kurzzeit(o, 'ferien'), monteur = kurzzeit(o, 'monteur');
     const miete = (o.miete || 0) + (ferien || 0) + (monteur || 0), kosten = o.kosten || 0, fehlt = [];
     if (o.miete == null && (o.wohnungen > 0 || ferien === 0 && monteur === 0 && !(o.eigen > 0))) fehlt.push(o.wohnungen > 0 ? 'Miete' : 'Einnahmen');
     if (ferien == null) fehlt.push('Ferienwohnungen');
@@ -53,7 +79,7 @@
     const zinsen = rate === 0 ? 0 : schuld != null && zinsBekannt ? Math.min(rate, schuld * o.zins / 1200) : null;
     const wert = o.wert ?? o.kaufpreis ?? null;
     return {
-      miete, ferien, monteur, einnahmenFehlen, fehlt, kosten, rate, schuld, wert, zinsen,
+      miete, ferien, monteur, kalender, einnahmenFehlen, fehlt, kosten, rate, schuld, wert, zinsen,
       tilgung: zinsen == null ? null : rate - zinsen,
       uebrig: miete - kosten - rate,
       vermoegen: wert == null || schuld == null ? null : wert - schuld,
@@ -100,6 +126,6 @@
     return aus;
   }
 
-  const api = { ezb, zahl, monate, restNach, laufzeit, objekt, kauf, STEUER };
+  const api = { ezb, zahl, monate, restNach, laufzeit, preis, belegt, objekt, kauf, STEUER };
   if (typeof module !== 'undefined') module.exports = api; else root.Rechnen = api;
 })(this);

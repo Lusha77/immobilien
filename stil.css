@@ -145,6 +145,12 @@ i.f-wohnungen { background: var(--wohnung); } i.f-ferien { background: var(--fer
 .bilder img { height: 6.5rem; width: 4.5rem; object-fit: cover; object-position: top; border-radius: .625rem; border: 1px solid var(--linie); flex: none; }
 #gelesen:not(:empty) { margin-top: 1rem; display: grid; gap: .4rem; } #gelesen ul { padding-left: 1.2rem; }
 progress { width: 100%; height: .5rem; accent-color: var(--akzent); }
+.feld.offen .eingabe:not(:focus-within) { border-color: var(--minus); background: color-mix(in srgb, var(--minus) 13%, var(--feld)); }
+.feld.offen select { background: transparent; } .feld.offen label[data-fehlt]::after { content: ' · ' attr(data-fehlt); color: var(--minus); font-weight: 600; font-size: .9375rem; }
+.feld.offen input::placeholder { color: var(--minus); opacity: 1; }
+.feld[data-tipp]::after { content: attr(data-tipp); display: block; margin-top: .3rem; color: var(--minus); font-size: .9375rem; }
+.fehlend { color: var(--minus); font-style: normal; font-weight: 600; } .kopf .fehlend { color: #ffb7a1; } .kopf .leerer { border-color: #ffb7a1; opacity: .85; }
+.fuss.offen { color: var(--minus); background: color-mix(in srgb, var(--minus) 10%, var(--karte)); border-radius: 0 0 1.25rem 1.25rem; }
 .eingabe.erkannt { border-color: var(--akzent); background: color-mix(in srgb, var(--akzent) 12%, var(--feld)); }
 .rechnung { background: var(--karte); border-radius: 1.25rem; padding: 1.125rem; }
 .auf { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 0 0 .875rem; cursor: pointer; }
@@ -163,3 +169,16 @@ progress { width: 100%; height: .5rem; accent-color: var(--akzent); }
 #frage::backdrop { background: rgb(5 20 20 / .55); }
 #meldung { position: fixed; left: 50%; bottom: calc(9rem + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3; width: max-content; max-width: calc(100vw - 2rem); background: var(--text); color: var(--grund); border-radius: .75rem; padding: .7rem 1.1rem; font-weight: 600; visibility: hidden; }
 #meldung.da { visibility: visible; }
+
+/* Kalender der Ferienwohnungen */
+.kalender { display: grid; gap: 1rem; } .kalender > * { min-width: 0; margin: 0; }
+.kalender button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action: manipulation; }
+.wahl { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); gap: .5rem; } .wahl button { flex: 1 0 auto; min-height: 2.75rem; padding: 0 .25rem; border-radius: .75rem; background: var(--grund); font-weight: 600; font-size: .9375rem; }
+.wahl button[aria-pressed=true] { background: var(--akzent); color: var(--auf-akzent); }
+.monat { display: flex; align-items: center; justify-content: space-between; } .monat strong { font-size: 1.125rem; } .monat button { width: 2.75rem; height: 2.75rem; border-radius: .75rem; background: var(--grund); font-size: 1.5rem; line-height: 1; color: var(--akzent); }
+.tage { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .25rem; } .tage span { text-align: center; color: var(--leise); font-size: .8125rem; }
+.tage button { height: 3rem; padding: 0; border-radius: .625rem; background: var(--grund); font-weight: 600; line-height: 1.15; } .tage small { display: block; height: 1.1em; font-size: .6875rem; font-weight: 500; white-space: nowrap; letter-spacing: -.02em; }
+.tage .heute { box-shadow: inset 0 0 0 2px var(--akzent); } .tage button[aria-pressed=true] { background: var(--ferien); color: #fff; }
+.tage .gewaehlt { box-shadow: 0 0 0 2px var(--karte), 0 0 0 4px var(--ferien); }
+.tagpreis { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .75rem; padding: .875rem; border-radius: .875rem; background: color-mix(in srgb, var(--ferien) 12%, var(--karte)); } .tagpreis .feld { flex: 1 1 9rem; margin: 0; } .kalender .tagpreis .knopf { flex: 0 1 auto; border: 1.5px solid var(--akzent); color: var(--akzent); }
+.einzeln h3 { font-size: 1.0625rem; margin-top: 1rem; } .einzeln .hinweis { margin: .15rem 0 .75rem; } .einzeln .paar { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
