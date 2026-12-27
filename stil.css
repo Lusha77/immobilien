@@ -1,0 +1,157 @@
+:root {
+  --grund: #eceff0; --karte: #fff; --text: #14262a; --leise: #52656a; --linie: #d3dbdc;
+  --petrol: #173f3a; --auf-petrol: #f3f7f5; --auf-petrol-leise: #b3cbc5; --akzent: #1c6257; --auf-akzent: #fff;
+  --zinsen: #c4532d; --tilgung: #2a7f9e; --kosten: #8b979a; --uebrig: #d9a520; --minus: #a93a19; --feld: #fff;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --grund: #0e1719; --karte: #18262a; --text: #e9f0ef; --leise: #a0b2b3; --linie: #2e4044;
+    --petrol: #14403a; --akzent: #7fc9b8; --auf-akzent: #0b211d;
+    --zinsen: #e07a52; --tilgung: #55aac9; --kosten: #83929a; --uebrig: #e6b93f; --minus: #ff9d7a; --feld: #111d20;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; margin: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--grund); color: var(--text); font: 1.0625rem/1.45 ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
+main { max-width: 40rem; margin: 0 auto; padding: 0 1rem calc(7rem + env(safe-area-inset-bottom)); }
+main.mit-ergebnis { padding-bottom: calc(11.5rem + env(safe-area-inset-bottom)); }
+h1 { font-size: 1.75rem; line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; }
+h2 { font-size: 1.1875rem; margin: 2rem 0 .75rem; }
+a { color: var(--akzent); }
+:focus-visible { outline: 3px solid var(--uebrig); outline-offset: 2px; }
+
+/* Kopf: das Haus trägt die wichtigste Zahl */
+.kopf { background: var(--petrol); color: var(--auf-petrol); margin: 0 calc(50% - 50vw); padding: calc(3.25rem + env(safe-area-inset-top)) max(1rem, calc(50vw - 19rem)) 1.75rem; }
+.gruss { display: flex; align-items: center; justify-content: space-between; gap: 1rem; } .gruss h1 { min-width: 0; overflow-wrap: anywhere; }
+.loewe { width: 3.75rem; height: 3.75rem; flex: none; }
+.gesicht { fill: var(--petrol); }
+.zuege { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; } .zuege .voll { fill: currentColor; stroke: none; }
+.entwurf { background: var(--karte); border-radius: 1.25rem; padding: 1.125rem; margin-bottom: 1rem; display: grid; gap: .875rem; justify-items: start; }
+.kopf .gross { font-size: clamp(2.75rem, 14vw, 4rem); font-weight: 700; letter-spacing: -.035em; line-height: 1.05; margin: .25rem 0; white-space: nowrap; }
+.kopf p { color: var(--auf-petrol-leise); }
+.kopf .was { color: inherit; font-weight: 600; margin-top: 1.25rem; }
+.kopf dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 1rem; margin-top: 1.5rem; }
+.kopf dt { color: var(--auf-petrol-leise); font-size: .9375rem; }
+.kopf dd { margin: 0; font-size: 1.25rem; font-weight: 650; white-space: nowrap; }
+.titel { padding: calc(2.5rem + env(safe-area-inset-top)) 0 1rem; }
+.titel p { color: var(--leise); margin-top: .35rem; }
+.zurueck { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: none; font-weight: 600; }
+
+/* Der Mietbalken: wohin jeder Euro Miete geht */
+.balken { display: flex; gap: 2px; height: .875rem; border-radius: .25rem; overflow: hidden; }
+.balken i { min-width: 3px; }
+.zinsen { background: var(--zinsen); } .tilgung { background: var(--tilgung); } .kosten { background: var(--kosten); } .uebrig { background: var(--uebrig); } .rate { background: var(--tilgung); }
+.karte { background: var(--karte); border-radius: 1rem; padding: 1.125rem; }
+.karte .balken { height: 1.5rem; margin-bottom: .75rem; }
+.posten { display: flex; align-items: center; gap: .625rem; padding: .5rem 0; }
+.posten i { width: .875rem; height: .875rem; border-radius: .2rem; flex: none; }
+.posten b { margin-left: auto; white-space: nowrap; }
+.hinweis { color: var(--leise); font-size: .9375rem; margin-top: .75rem; }
+.minus { color: var(--minus); }
+
+/* Karten der Immobilien */
+:root { --wand: #f6efe2; --dach: #a4492a; --wohnung: #1c6257; --ferien: #8557b5; --monteur: #2d6fb0; --eigen: #c0507a; --gut: #1c6257; }
+.haus { width: 4.75rem; height: 4.75rem; flex: none; }
+.wand { fill: var(--wand); } .dach { fill: var(--dach); } .tuer { fill: var(--kosten); }
+svg .f-wohnungen { fill: var(--wohnung); } svg .f-ferien { fill: var(--ferien); } svg .f-monteur { fill: var(--monteur); } svg .f-eigen { fill: var(--eigen); } i.f-eigen { background: var(--eigen); }
+i.f-wohnungen { background: var(--wohnung); } i.f-ferien { background: var(--ferien); } i.f-monteur { background: var(--monteur); }
+.oben { display: flex; gap: 1rem; align-items: center; }
+.oben > div { min-width: 0; overflow-wrap: anywhere; }
+.liste { list-style: none; padding: 0; display: grid; gap: .875rem; }
+.liste a { display: block; background: var(--karte); color: inherit; text-decoration: none; border-radius: 1.25rem; overflow: hidden; }
+.liste a:active { background: var(--linie); }
+.liste .oben { padding: 1.125rem 1rem; gap: .75rem; }
+.liste .haus { width: 4.25rem; height: 4.25rem; }
+.liste strong { display: block; font-size: 1.1875rem; line-height: 1.25; letter-spacing: -.01em; }
+.liste .oben span { color: var(--leise); font-size: .9375rem; line-height: 1.35; }
+.liste .oben strong + span { display: block; margin-top: .15rem; }
+.arten { display: flex; flex-wrap: wrap; gap: .15rem .875rem; margin-top: .4rem; }
+.liste .oben .art { display: inline-flex; align-items: center; gap: .4rem; color: var(--text); }
+.art i { width: .7rem; height: .7rem; border-radius: .15rem; }
+.fuss { display: flex; justify-content: space-between; align-items: center; padding: .8rem 1.125rem; border-top: 1px solid var(--linie); color: var(--akzent); font-weight: 600; }
+.fuss > b { font-size: 1.5rem; line-height: 1; }
+.zahlen { display: grid; grid-template-columns: 1fr 1fr auto; gap: .5rem .75rem; color: var(--leise); font-weight: 400; font-size: .9375rem; }
+.zahlen b { display: block; color: var(--text); font-size: 1.125rem; white-space: nowrap; }
+.zahlen span:last-child { text-align: right; }
+.gut, .zahlen b.gut { color: var(--gut); } .zahlen b.minus { color: var(--minus); }
+.kopf .zurueck { color: var(--auf-petrol); margin: -.75rem 0 .5rem; }
+.knopf.hell { background: var(--auf-petrol); color: #173f3a; }
+
+.werte { margin: 0; }
+.werte div { display: flex; justify-content: space-between; gap: 1rem; padding: .7rem 0; border-top: 1px solid var(--linie); }
+.werte div:first-child { border-top: 0; padding-top: 0; } .werte div:last-child { padding-bottom: 0; }
+.werte dt { color: var(--leise); } .werte dd { margin: 0; font-weight: 650; text-align: right; }
+
+.werte dt i { display: inline-block; width: .8rem; height: .8rem; border-radius: .2rem; margin-right: .55rem; }
+.karte .balken + .werte { margin-top: 1.125rem; }
+.werte .summe dt { color: var(--text); font-weight: 650; } .werte .summe { border-top-color: var(--leise); } .werte .summe dd { font-size: 1.25rem; }
+.werte small { display: block; font-size: .9375rem; }
+
+@media (prefers-color-scheme: dark) { :root { --wand: #e4dccd; --gut: #7fc9b8; } i.f-wohnungen { background: #4fa593; } i.f-ferien { background: #a67fd3; } i.f-monteur { background: #5b9bd8; } }
+
+/* Häuserzeile im Kopf */
+.strasse { display: flex; align-items: flex-end; gap: .25rem; margin: 1.25rem -.25rem -1.75rem; }
+.strasse .haus { flex: 0 1 4.5rem; min-width: 0; width: auto; height: auto; aspect-ratio: 1; margin-bottom: -.3rem; }
+
+/* Formulare */
+.bloecke { display: grid; gap: .875rem; }
+.bloecke > section, .bloecke > details { background: var(--karte); border-radius: 1.25rem; padding: 1.125rem; min-width: 0; }
+.bloecke h2, .bloecke summary { font-size: 1.1875rem; font-weight: 700; margin: 0 0 1rem; }
+.bloecke summary { cursor: pointer; display: flex; justify-content: space-between; align-items: center; list-style: none; min-height: 1.75rem; }
+.bloecke summary::-webkit-details-marker { display: none; }
+.bloecke summary::after { content: "+"; font-size: 1.625rem; line-height: 1; color: var(--akzent); }
+.bloecke [open] summary::after { content: "–"; }
+.bloecke details:not([open]) summary { margin: 0; }
+.bloecke > section > .feld:last-child, .bloecke > section > .paar:last-child > .feld { margin-bottom: 0; }
+.bloecke > section > .paar:last-child { row-gap: 1rem; }
+.feld { margin-bottom: 1rem; }
+.feld label { display: block; font-weight: 600; margin-bottom: .3rem; }
+.feld small { display: block; color: var(--leise); font-size: .9375rem; margin-top: .3rem; }
+.feld .fehler { color: var(--minus); font-weight: 600; }
+.eingabe { display: flex; align-items: center; background: var(--feld); border: 1.5px solid var(--kosten); border-radius: .625rem; }
+.eingabe:focus-within { border-color: var(--akzent); box-shadow: 0 0 0 2px var(--akzent); }
+.eingabe.falsch { border-color: var(--minus); }
+.eingabe input, .eingabe select, .eingabe textarea { flex: 1; min-width: 0; width: 100%; min-height: 3.125rem; padding: .6rem .8rem; border: 0; outline: 0; background: transparent; color: inherit; font: inherit; }
+.eingabe select { background: var(--feld); border-radius: .625rem; }
+.eingabe span { color: var(--leise); padding-right: .8rem; white-space: nowrap; }
+.zinsinfo { color: var(--leise); font-size: .9375rem; display: grid; gap: .4rem; justify-items: start; }
+.zinsinfo b { color: var(--text); }
+.paar { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0 .875rem; align-items: start; }
+.knopf { font: inherit; font-weight: 650; min-height: 3.125rem; padding: .7rem 1.25rem; border: 0; border-radius: .75rem; background: var(--akzent); color: var(--auf-akzent); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; text-align: center; }
+.knopf.still { background: transparent; color: var(--akzent); box-shadow: inset 0 0 0 1.5px var(--akzent); }
+.knopf.weg { background: transparent; color: var(--minus); box-shadow: inset 0 0 0 1.5px var(--minus); }
+.knopf:disabled { opacity: .5; }
+.knoepfe { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
+.knoepfe .knopf { flex: 1 1 9rem; }
+.leer { padding: 2rem 0 .5rem; }
+.leer p { color: var(--leise); margin-top: .5rem; max-width: 32rem; }
+
+/* Rechner: Reiter, Screenshots, Verlauf */
+.reiter { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem; background: var(--linie); border-radius: .875rem; padding: .25rem; margin-bottom: 1rem; }
+.reiter a { color: var(--text); text-decoration: none; text-align: center; font-weight: 600; padding: .6rem; border-radius: .65rem; }
+.reiter a[aria-current] { background: var(--karte); }
+.voll { width: 100%; } .aus { opacity: .5; pointer-events: none; }
+.bilder { display: flex; gap: .5rem; overflow-x: auto; } .bilder:not(:empty) { margin-bottom: .875rem; }
+.bilder img { height: 6.5rem; width: 4.5rem; object-fit: cover; object-position: top; border-radius: .625rem; border: 1px solid var(--linie); flex: none; }
+#gelesen:not(:empty) { margin-top: 1rem; display: grid; gap: .4rem; } #gelesen ul { padding-left: 1.2rem; }
+progress { width: 100%; height: .5rem; accent-color: var(--akzent); }
+.eingabe.erkannt { border-color: var(--akzent); background: color-mix(in srgb, var(--akzent) 12%, var(--feld)); }
+.rechnung { background: var(--karte); border-radius: 1.25rem; padding: 1.125rem; }
+.auf { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 0 0 .875rem; cursor: pointer; }
+.auf strong, .auf span { overflow-wrap: anywhere; } .auf span { color: var(--leise); font-size: .9375rem; }
+.rechnung .werte div { padding: .5rem 0; } .rechnung .knoepfe { margin-top: 1rem; } .rechnung .knopf { flex: 1 1 7rem; }
+
+/* Leisten unten */
+#leiste { position: fixed; inset: auto 0 0; z-index: 2; display: flex; justify-content: center; background: var(--karte); border-top: 1px solid var(--linie); padding-bottom: env(safe-area-inset-bottom); }
+#leiste a { flex: 0 1 12rem; display: flex; flex-direction: column; align-items: center; gap: .1rem; padding: .55rem 0 .5rem; color: var(--leise); text-decoration: none; font-size: .9375rem; font-weight: 600; }
+#leiste a[aria-current] { color: var(--akzent); }
+#leiste svg { width: 1.625rem; height: 1.625rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#leiste a[aria-current] path { fill: color-mix(in srgb, currentColor 22%, transparent); }
+.unten { position: fixed; inset: auto 0 calc(4.2rem + env(safe-area-inset-bottom)); z-index: 1; background: var(--petrol); color: var(--auf-petrol); padding: .7rem max(1rem, calc(50vw - 19rem)); display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.unten span { color: var(--auf-petrol-leise); } .unten b { font-size: 1.375rem; white-space: nowrap; }
+#frage { margin: auto; border: 0; border-radius: 1rem; padding: 1.375rem; width: min(24rem, calc(100vw - 2rem)); background: var(--karte); color: var(--text); }
+#frage::backdrop { background: rgb(5 20 20 / .55); }
+#meldung { position: fixed; left: 50%; bottom: calc(9rem + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3; width: max-content; max-width: calc(100vw - 2rem); background: var(--text); color: var(--grund); border-radius: .75rem; padding: .7rem 1.1rem; font-weight: 600; visibility: hidden; }
+#meldung.da { visibility: visible; }

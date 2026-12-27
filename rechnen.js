@@ -1,0 +1,105 @@
+// Alle Formeln der App. Keine Oberfläche, damit sie sich einzeln testen lassen (test.js).
+(function (root) {
+  // "250.000" -> 250000, "3,5" und "3.5" -> 3.5. Leer -> null, unlesbar -> NaN.
+  function zahl(text, prozent) {
+    let t = String(text ?? '').replace(/[\s€%]/g, '');
+    if (!t) return null;
+    if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+    else if (!prozent && /^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : NaN;
+  }
+
+  // Volle Monate zwischen zwei Tagen (JJJJ-MM-TT)
+  function monate(von, bis) {
+    const [a, b, c] = von.split('-').map(Number), [x, y, z] = bis.split('-').map(Number);
+    return Math.max(0, (x - a) * 12 + (y - b) - (z < c ? 1 : 0));
+  }
+
+  // Restschuld nach n Monatsraten
+  function restNach(schuld, zins, rate, n) {
+    const i = zins / 1200;
+    for (let k = 0; k < n && schuld > 0; k++) schuld = Math.max(0, schuld * (1 + i) - rate);
+    return schuld;
+  }
+
+  // Monate bis zur letzten Rate; Infinity, wenn die Rate nur die Zinsen deckt
+  function laufzeit(schuld, zins, rate) {
+    if (schuld <= 0) return 0;
+    const i = zins / 1200;
+    if (rate <= schuld * i || rate <= 0) return Infinity;
+    return i === 0 ? Math.ceil(schuld / rate) : Math.ceil(-Math.log(1 - schuld * i / rate) / Math.log(1 + i));
+  }
+
+  // Vermietung pro Nacht oder Tag: Anzahl × Preis × belegte Tage. 0 = gibt es nicht, null = Angaben fehlen
+  function kurzzeit(anzahl, preis, tage) {
+    if (anzahl === 0 || anzahl == null && preis == null && tage == null) return 0;
+    return anzahl == null || preis == null || tage == null ? null : anzahl * preis * tage;
+  }
+
+  // Ein Objekt, Stand heute. In `fehlt` steht, was für ein ehrliches Ergebnis noch nötig ist.
+  function objekt(o, heute) {
+    const ferien = kurzzeit(o.ferien, o.ferienPreis, o.ferienTage), monteur = kurzzeit(o.monteur, o.monteurPreis, o.monteurTage);
+    const miete = (o.miete || 0) + (ferien || 0) + (monteur || 0), kosten = o.kosten || 0, fehlt = [];
+    if (o.miete == null && (o.wohnungen > 0 || ferien === 0 && monteur === 0 && !(o.eigen > 0))) fehlt.push(o.wohnungen > 0 ? 'Miete' : 'Einnahmen');
+    if (ferien == null) fehlt.push('Ferienwohnungen');
+    if (monteur == null) fehlt.push('Monteurzimmer');
+    let rate = o.rate || 0, schuld = o.restschuld;
+    if (schuld == null) schuld = null;
+    const einnahmenFehlen = fehlt.length > 0;
+    if (o.rate == null && schuld !== 0) fehlt.push('Kreditrate');
+    const zinsBekannt = o.zins != null;
+    if (schuld > 0 && rate > 0 && zinsBekannt && o.stand) schuld = restNach(schuld, o.zins, rate, monate(o.stand, heute));
+    if (schuld === 0) rate = 0;
+    const zinsen = rate === 0 ? 0 : schuld != null && zinsBekannt ? Math.min(rate, schuld * o.zins / 1200) : null;
+    const wert = o.wert ?? o.kaufpreis ?? null;
+    return {
+      miete, ferien, monteur, einnahmenFehlen, fehlt, kosten, rate, schuld, wert, zinsen,
+      tilgung: zinsen == null ? null : rate - zinsen,
+      uebrig: miete - kosten - rate,
+      vermoegen: wert == null || schuld == null ? null : wert - schuld,
+      restMonate: schuld == null || !zinsBekannt && schuld > 0 ? null : laufzeit(schuld, o.zins || 0, rate),
+    };
+  }
+
+  function kauf(e) {
+    const p = e.kaufpreis;
+    const steuer = p * e.steuer / 100, notar = p * (e.notar || 0) / 100, makler = p * (e.makler || 0) / 100;
+    const gesamt = p + steuer + notar + makler;
+    const kredit = Math.max(0, gesamt - (e.eigenkapital || 0));
+    const rate = kredit * (e.zins + e.tilgung) / 1200;
+    const zinsen = kredit * e.zins / 1200, kosten = e.kosten || 0;
+    return {
+      steuer, notar, makler, gesamt, kredit, rate, zinsen, kosten,
+      tilgung: rate - zinsen, miete: e.miete,
+      uebrig: e.miete - kosten - rate,
+      noetig: rate + kosten,
+      brutto: p > 0 ? e.miete * 12 / p * 100 : null,
+      netto: gesamt > 0 ? (e.miete - kosten) * 12 / gesamt * 100 : null,
+      faktor: e.miete > 0 ? p / (e.miete * 12) : null,
+      restMonate: laufzeit(kredit, e.zins, rate),
+    };
+  }
+
+  // Grunderwerbsteuer in %, Stand 12/2026
+  const STEUER = {
+    'Baden-Württemberg': 5, 'Bayern': 3.5, 'Berlin': 6, 'Brandenburg': 6.5, 'Bremen': 5.5, 'Hamburg': 5.5,
+    'Hessen': 6, 'Mecklenburg-Vorpommern': 6, 'Niedersachsen': 5, 'Nordrhein-Westfalen': 6.5,
+    'Rheinland-Pfalz': 5, 'Saarland': 6.5, 'Sachsen': 5.5, 'Sachsen-Anhalt': 5, 'Schleswig-Holstein': 6.5, 'Thüringen': 5,
+  };
+
+  // EZB-Antwort (CSV) -> { Reihe: { wert, zeit } }, jeweils der neueste Wert. Unsinnige Werte fallen weg.
+  function ezb(csv) {
+    const [kopf, ...zeilen] = csv.trim().split(/\r?\n/).map(z => z.split(','));
+    const k = kopf.indexOf('KEY'), t = kopf.indexOf('TIME_PERIOD'), w = kopf.indexOf('OBS_VALUE'), aus = {};
+    if (k < 0 || t < 0 || w < 0) throw Error('Unerwartete Antwort');
+    for (const z of zeilen) {
+      const wert = z[w] ? Number(z[w]) : NaN, zeit = z[t];
+      if (!(wert > -5 && wert < 25) || !/^\d{4}-\d\d(-\d\d)?$/.test(zeit)) continue;
+      if (!aus[z[k]] || aus[z[k]].zeit < zeit) aus[z[k]] = { wert, zeit };
+    }
+    return aus;
+  }
+
+  const api = { ezb, zahl, monate, restNach, laufzeit, objekt, kauf, STEUER };
+  if (typeof module !== 'undefined') module.exports = api; else root.Rechnen = api;
+})(this);

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Immobilien</title>
+<meta name="theme-color" content="#173f3a">
+<meta name="robots" content="noindex">
+<meta name="format-detection" content="telephone=no, address=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Immobilien">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<main id="seite"></main>
+<nav id="leiste" aria-label="Bereiche">
+  <a href="#/" data-tab="ueberblick"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11 12 4l8 7v9h-5v-6H9v6H4z"/></svg>Überblick</a>
+  <a href="#/rechner" data-tab="rechner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 7h6M9 12h.01M12 12h.01M15 12h.01M9 16h.01M12 16h.01M15 16h.01"/></svg>Kaufrechner</a>
+</nav>
+<dialog id="frage"><p></p><div class="knoepfe"><button class="knopf still" value="nein">Abbrechen</button><button class="knopf" value="ja"></button></div></dialog>
+<div id="meldung" role="status"></div>
+<script src="rechnen.js"></script>
+<script src="auslesen.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
