@@ -30,16 +30,33 @@
     return i === 0 ? Math.ceil(schuld / rate) : Math.ceil(-Math.log(1 - schuld * i / rate) / Math.log(1 + i));
   }
 
-  // Preis einer Ferienwohnung oder eines Monteurzimmers: eigener Preis (ferienPreise = { '2': 95 }), sonst der für alle
+  // Preis einer Ferienwohnung oder eines Monteurbetts: eigener Preis (ferienPreise = { '2': 95 }), sonst der für alle
   function preis(o, art, nr) {
     const eigen = o[art + 'Preise']?.[nr], alle = o[art + 'Preis'];
     return (o[art] === 1 ? alle ?? eigen : eigen ?? alle) ?? null;
+  }
+
+  const nurMiete = o => o.monteur > 0 && o.miete != null && o.monteurPreis == null && o.monteurTage == null && !Object.keys(o.monteurPreise || {}).length;
+
+  // Monteurhaus: was als Ferienwohnung oder Wohnung eingetragen war, wird zu Betten. Es wird nur umbenannt, kein Wert fällt weg.
+  // Geht mit gespeicherten Objekten und mit angefangenen Eingaben (dort heißen die eigenen Preise ferienPreis_1 usw.).
+  function alsBetten(o, id = o.id) {
+    if (!/monteur/i.test(`${id} ${o.name}`)) return o;
+    const voll = v => v != null && v !== '' && v !== 0 && v !== '0', hat = art => Object.keys(o).some(k => (k.startsWith(art) || k === (art === 'ferien' ? 'kalender' : 'monteurKalender')) && voll(o[k]));
+    if (hat('monteur')) return o;
+    const n = { ...o }, leer = typeof o.wohnungen === 'string' ? '' : null;
+    const um = (von, nach) => { n[nach] = o[von]; if (/Preise$|alender$|_/.test(von)) delete n[von]; else n[von] = leer; };
+    if (hat('ferien')) { for (const k of Object.keys(o)) if (k.startsWith('ferien')) um(k, k.replace('ferien', 'monteur')); if (o.kalender) um('kalender', 'monteurKalender'); return n; }
+    if (voll(o.wohnungen)) { um('wohnungen', 'monteur'); return n; }
+    return o;
   }
 
   // Vermietung pro Nacht oder Tag: Summe der Preise × belegte Tage. 0 = gibt es nicht, null = Angaben fehlen
   function kurzzeit(o, art) {
     const n = o[art], tage = o[art + 'Tage'], alle = o[art + 'Preis'];
     if (n === 0 || n == null && alle == null && tage == null) return 0;
+    // Betten mit einer festen Miete im Monat brauchen keinen Preis pro Tag
+    if (art === 'monteur' && nurMiete(o)) return 0;
     if (n == null || tage == null) return null;
     if (n === 1) return preis(o, art, 1) == null ? null : preis(o, art, 1) * tage;
     const eigene = Object.entries(o[art + 'Preise'] || {}).filter(([nr]) => +nr <= n), rest = n - eigene.length;
@@ -48,7 +65,7 @@
   }
 
   // Belegte Nächte laut Kalender in einem Monat ('2026-12'). null = Kalender wird nicht benutzt.
-  // kalender (Ferienwohnungen) und monteurKalender (Zimmer) = { '1': { '2026-12-24': 95 } }: Nummer → Tag → Preis
+  // kalender (Ferienwohnungen) und monteurKalender (Betten) = { '1': { '2026-12-24': 95 } }: Nummer → Tag → Preis
   function belegt(o, monat, nur, art = 'ferien') {
     const eintraege = o[art === 'ferien' ? 'kalender' : 'monteurKalender'];
     if (!(o[art] > 0) || !eintraege) return null;
@@ -69,7 +86,7 @@
     const miete = (o.miete || 0) + (ferien || 0) + (monteur || 0), kosten = o.kosten || 0, fehlt = [];
     if (o.miete == null && (o.wohnungen > 0 || ferien === 0 && monteur === 0 && !(o.eigen > 0))) fehlt.push(o.wohnungen > 0 ? 'Miete' : 'Einnahmen');
     if (ferien == null) fehlt.push('Ferienwohnungen');
-    if (monteur == null) fehlt.push('Monteurzimmer');
+    if (monteur == null) fehlt.push('Monteurbetten');
     let rate = o.rate || 0, schuld = o.restschuld;
     if (schuld == null) schuld = null;
     const einnahmenFehlen = fehlt.length > 0;
@@ -77,7 +94,7 @@
     const zinsBekannt = o.zins != null;
     if (schuld > 0 && rate > 0 && zinsBekannt && o.stand) schuld = restNach(schuld, o.zins, rate, monate(o.stand, heute));
     if (schuld === 0) rate = 0;
-    const zinsen = rate === 0 ? 0 : schuld != null && zinsBekannt ? Math.min(rate, schuld * o.zins / 1200) : null;
+    const zinsen = rate === 0 ? 0 : schuld != null && zinsBekannt ? Math.min(rate, schuld * o.zins / 1200) : o.tilgung != null ? Math.max(0, rate - o.tilgung) : null;
     const wert = o.wert ?? o.kaufpreis ?? null;
     return {
       miete, ferien, monteur, kalender, kalenderM, ausKalender: !!(kalender || kalenderM), einnahmenFehlen, fehlt, kosten, rate, schuld, wert, zinsen,
@@ -138,6 +155,6 @@
     return aus;
   }
 
-  const api = { ezb, zahl, monate, restNach, laufzeit, preis, belegt, objekt, kauf, preisFuer, wertNachRendite, RENDITE, STEUER };
+  const api = { ezb, zahl, monate, restNach, laufzeit, preis, belegt, objekt, kauf, preisFuer, wertNachRendite, RENDITE, STEUER , alsBetten, nurMiete};
   if (typeof module !== 'undefined') module.exports = api; else root.Rechnen = api;
 })(this);
