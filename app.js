@@ -21,6 +21,8 @@ function pruefen(d) {
   const zahlen = ['kaufpreis', 'wert', 'miete', 'kosten', 'rate', 'zins', 'restschuld', 'wohnungen', 'ferien', 'ferienPreis', 'ferienTage', 'monteur', 'monteurPreis', 'monteurTage', 'eigen'];
   return {
     name: typeof d.name === 'string' ? d.name.slice(0, 40) : '',
+    ...Object.fromEntries(['erinnern', 'gesichertAm'].filter(k => /^\d{4}-\d\d-\d\d$/.test(d[k])).map(k => [k, d[k]])),
+    ...(typeof d.gesichert === 'string' ? { gesichert: d.gesichert } : {}),
     rechner: d.rechner && typeof d.rechner === 'object' ? d.rechner : {},
     entwuerfe: d.entwuerfe && typeof d.entwuerfe === 'object' && !Array.isArray(d.entwuerfe) ? d.entwuerfe : {},
     verlauf: (Array.isArray(d.verlauf) ? d.verlauf : []).filter(v => v && v.id && v.eingaben && typeof v.eingaben === 'object')
@@ -92,7 +94,16 @@ function haus(o) {
 
 /* ---------- Überblick ---------- */
 const LOEWE = '<svg class="loewe" viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" d="M24.0 2.5Q35.2 1.4 44.3 11.7Q40.7 11.7 38.2 11.4Q47.9 17.5 46.1 30.5Q43.6 27.4 41.8 25.0Q46.0 36.4 35.7 44.6Q35.7 40.4 35.7 37.5Q33.6 47.0 24.4 47.8Q24.2 47.0 24.0 47.5Q23.8 47.0 23.6 47.8Q14.4 47.0 12.3 37.5Q12.3 40.4 12.3 44.6Q2.0 36.4 6.2 25.0Q4.4 27.4 1.9 30.5Q0.1 17.5 9.8 11.4Q7.3 11.7 3.7 11.7Q12.8 1.4 24.0 2.5z"/><path class="gesicht" d="M15 17.5c-2.6-1-4.2 2.4-1.8 4.3.2 4.200 1.500 7.200 4.300 9.700 1.700 3.600 4 5 6.500 5s4.800-1.400 6.500-5c2.800-2.500 4.100-5.500 4.300-9.700 2.400-1.900.8-5.300-1.800-4.300-2.500-2.300-5.500-3.300-9-3.300s-6.500 1-9 3.300z"/><g class="zuege"><path class="voll" d="M20.300 26.800h7.400c.5 0 .7.6.3 1L24 31.200l-4-3.400c-.4-.4-.2-1 .3-1zM18.600 20.800l3 1.500-2.600.9zM29.400 20.800l-3 1.500 2.600.9z"/><path d="M24 31v1.800m0 0c-1 1.300-2.600 1.300-3.600.4m3.600-.4c1 1.300 2.600 1.300 3.600.4"/></g></svg>';
+// Alle Einnahmen zusammen: was an Kredit und Kosten weggeht und was übrig bleibt
+function gesamtbalken(ein, rate, kosten, u) {
+  if (!ein && !rate && !kosten) return `<div class="gesamt"><div class="kopfzeile"><span>Einnahmen im Monat</span><b>fehlen noch</b></div><div class="balken leerer"></div></div>`;
+  const t = [['rate', 'Kredit', rate], ['kosten', 'Kosten', kosten], ['uebrig', 'Übrig', Math.max(0, u)]].filter(x => x[2] >= .5);
+  return `<div class="gesamt"><div class="kopfzeile"><span>Einnahmen im Monat</span><b>${euro(ein)}</b></div>
+    <div class="balken" aria-hidden="true">${t.map(([k, , v]) => `<i class="${k}" style="flex:${v} 0 0"></i>`).join('')}</div>
+    <div class="legende">${t.map(([k, n, v]) => `<span><i class="${k}"></i>${n} <b>${euro(v)}</b></span>`).join('')}</div></div>`;
+}
 function ueberblick() {
+  if (daten.objekte.length && !daten.erinnern && !ladefehler) { daten.erinnern = inTagen(7); speichern(); }
   const alle = daten.objekte.map(o => ({ o, w: R.objekt(o, heute()) }));
   const fertig = alle.filter(x => !x.w.fehlt.length);
   const summe = k => fertig.reduce((s, x) => s + (x.w[k] || 0), 0);
@@ -105,34 +116,44 @@ function ueberblick() {
   } else {
     const u = summe('uebrig'), sf = fehlt('schuld'), vf = fehlt('vermoegen');
     seite.innerHTML = `<header class="kopf"><div class="gruss"><h1>Hallo${daten.name ? ' ' + esc(daten.name) : ''}</h1>${LOEWE}</div>${fertig.length ? `<p class="was">${u < -.5 ? 'Fehlt jeden Monat' : 'Bleibt jeden Monat übrig'}</p>
-      <div class="gross">${euro(Math.abs(u))}</div><p>aus ${fertig.length < alle.length ? fertig.length + ' von ' : ''}${alle.length} ${alle.length === 1 ? 'Objekt' : 'Objekten'}, vor Steuern</p>`
-      : `<p class="was">${alle.length === 1 ? 'Dein Objekt ist' : `Deine ${alle.length} Objekte sind`} eingetragen.</p><p>Tipp eins an und ergänze Einnahmen und Kredit. Dann siehst du hier, was jeden Monat übrig bleibt.</p>`}
-      ${fertig.length ? `<dl><div><dt>Einnahmen im Monat</dt><dd>${euro(summe('miete'))}</dd></div><div><dt>Kreditraten</dt><dd>${euro(summe('rate'))}</dd></div>
+      <div class="gross">${euro(Math.abs(u))}</div><p>aus ${fertig.length < alle.length ? fertig.length + ' von ' : ''}${alle.length} ${alle.length === 1 ? 'Objekt' : 'Objekten'}, vor Steuern</p>${gesamtbalken(summe('miete'), summe('rate'), summe('kosten'), u)}`
+      : `${gesamtbalken(0, 0, 0, 0)}<p class="was">${alle.length === 1 ? 'Dein Objekt ist' : `Deine ${alle.length} Objekte sind`} eingetragen.</p><p>Tipp eins an und ergänze Einnahmen und Kredit. Dann siehst du hier, was jeden Monat übrig bleibt.</p>`}
+      ${fertig.length && !(sf && vf) ? `<dl>
       ${sf ? '' : `<div><dt>Noch offen</dt><dd>${euro(summe('schuld'))}</dd></div>`}${vf ? '' : `<div><dt>Gehört schon dir</dt><dd>${euro(summe('vermoegen'))}</dd></div>`}</dl>` : ''}
       <div class="strasse" aria-hidden="true">${daten.objekte.slice(0, 6).map(o => haus(o)).join('')}</div></header>
       ${vf && fertig.length ? `<p class="hinweis">Bei ${vf} ${vf === 1 ? 'Objekt fehlt' : 'Objekten fehlen'} Wert oder Restschuld.</p>` : ''}
-      <h2>Deine Immobilien</h2>
+      ${erinnerung()}<h2>Deine Immobilien</h2>
       <ul class="liste">${alle.map(({ o, w }) => `<li><a href="#/objekt/${encodeURIComponent(o.id)}"><div class="oben">${haus(o)}<div><strong>${esc(o.name)}</strong><span>${ort(o)}</span><div class="arten">${einheiten(o)}</div></div></div>
         ${w.fehlt.length ? `<div class="fuss">Angaben ergänzen<b aria-hidden="true">›</b></div>`
         : `<div class="fuss zahlen"><span>Einnahmen<b>${euro(w.miete)}</b></span><span>Abzüge<b>${euro(-(w.kosten + w.rate))}</b></span><span>${Math.round(w.uebrig) < 0 ? 'Fehlt' : 'Bleibt übrig'}<b class="${Math.round(w.uebrig) < 0 ? 'minus' : 'gut'}">${euro(Math.abs(w.uebrig))}</b></span></div>`}</a></li>`).join('')}</ul>
       <div class="knoepfe"><a class="knopf" href="#/neu">Objekt eintragen</a></div>${sicherung()}`;
   }
   document.getElementById('sichern')?.addEventListener('click', sichern);
+  document.getElementById('jetzt')?.addEventListener('click', sichern);
+  document.getElementById('spaeter')?.addEventListener('click', () => { daten.erinnern = inTagen(7); if (speichern()) { seite.querySelector('.erinnerung').remove(); melden('Ich erinnere dich in einer Woche'); } });
   document.getElementById('laden').addEventListener('change', laden);
 }
+// Erinnerung an die Sicherung: zum ersten Mal nach einer Woche, danach monatlich, und nur wenn sich etwas geändert hat
+const inTagen = n => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const inhalt = () => { let h = 0; for (const c of JSON.stringify([daten.objekte, daten.verlauf])) h = Math.imul(h, 31) + c.charCodeAt(0) | 0; return String(h); };
+const faellig = () => daten.objekte.length > 0 && !!daten.erinnern && heute() >= daten.erinnern && daten.gesichert !== inhalt();
+const erinnerung = () => !faellig() ? '' : `<section class="erinnerung" aria-label="Erinnerung"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5.500c0 4.300 2.900 7.700 7 9.500 4.100-1.800 7-5.200 7-9.500V6zM12 8v6.500m-2.800-2.700L12 14.600l2.800-2.800"/></svg>
+  <div><strong>Zeit für eine Sicherung</strong><p>${daten.gesichertAm ? `Deine letzte ist vom ${datum(daten.gesichertAm)}.` : 'Du hast noch keine gespeichert.'} Mit einer neuen Sicherung ist nichts verloren, wenn mal etwas mit dem Handy ist.</p></div>
+  <div class="knoepfe"><button class="knopf" id="jetzt">Jetzt sichern</button><button class="knopf still" id="spaeter">Später</button></div></section>`;
 function sicherung() {
   const app = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   return `${app ? '' : `<h2>Als App aufs Handy</h2><p class="hinweis" style="margin-top:0">iPhone: in Safari das Menü links neben der Adresse öffnen, dann „Teilen“, „Mehr anzeigen“ und „Zum Home-Bildschirm“. Android: im Chrome-Menü „App installieren“. Danach das Icon öffnen und erst dort eintragen.</p>`}
-    <h2>Sicherung</h2><p class="hinweis" style="margin-top:0">Alles bleibt nur auf diesem Gerät. Speichere ab und zu eine Sicherung, falls das Handy verloren geht.</p>
+    <h2>Sicherung</h2><p class="hinweis" style="margin-top:0">Alles bleibt nur auf diesem Gerät. Speichere ab und zu eine Sicherung, falls das Handy verloren geht.${daten.gesichertAm ? ` Letzte Sicherung: ${datum(daten.gesichertAm)}.` : ''}</p>
     <div class="knoepfe">${daten.objekte.length ? '<button class="knopf still" id="sichern">Sicherung speichern</button>' : ''}
     <label class="knopf still" tabindex="0">Sicherung laden<input type="file" id="laden" accept=".json,application/json" hidden></label></div>`;
 }
 async function sichern() {
+  const fertig = () => { daten.gesichertAm = heute(); daten.gesichert = inhalt(); daten.erinnern = inTagen(30); if (speichern()) { melden('Sicherung gespeichert'); if (seite.querySelector('.liste')) { const y = scrollY; zeigen(); scrollTo(0, y); } } };
   const datei = new File([JSON.stringify({ app: 'immobilien', version: 1, ...daten }, null, 1)], `Immobilien-Sicherung-${heute()}.json`, { type: 'application/json' });
   if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [datei] })) {
-    try { await navigator.share({ files: [datei] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [datei] }); fertig(); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(datei); a.download = datei.name; a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(datei); a.download = datei.name; a.click(); fertig();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 async function laden(e) {
@@ -142,7 +163,7 @@ async function laden(e) {
   try { neu = pruefen(JSON.parse(await datei.text())); } catch { melden('Das ist keine gültige Sicherung'); return; }
   if ((daten.objekte.length || ladefehler) && !await fragen(`Die Sicherung enthält ${neu.objekte.length} ${neu.objekte.length === 1 ? 'Objekt' : 'Objekte'}. Sie ersetzt alles, was jetzt in der App steht.`, 'Ersetzen')) return;
   const alt = daten, altFehler = ladefehler;
-  daten = neu; ladefehler = false;
+  daten = neu; ladefehler = false; daten.erinnern = inTagen(7); daten.gesichert = inhalt();
   if (speichern()) melden('Sicherung geladen'); else { daten = alt; ladefehler = altFehler; }
   zeigen();
 }

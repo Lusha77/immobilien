@@ -28,6 +28,9 @@ a { color: var(--akzent); }
 .loewe { width: 3.75rem; height: 3.75rem; flex: none; }
 .gesicht { fill: var(--petrol); }
 .zuege { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; } .zuege .voll { fill: currentColor; stroke: none; }
+.erinnerung { background: var(--karte); border-radius: 1.25rem; padding: 1.125rem; margin-top: 1.25rem; display: grid; grid-template-columns: auto 1fr; gap: .25rem .875rem; align-items: start; }
+.erinnerung svg { width: 2.25rem; height: 2.25rem; fill: none; stroke: var(--akzent); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.erinnerung p { color: var(--leise); margin-top: .15rem; } .erinnerung .knoepfe { grid-column: 1 / -1; margin-top: .75rem; } .erinnerung .knopf { flex: 1 1 7rem; }
 .entwurf { background: var(--karte); border-radius: 1.25rem; padding: 1.125rem; margin-bottom: 1rem; display: grid; gap: .875rem; justify-items: start; }
 .kopf .gross { font-size: clamp(2.75rem, 14vw, 4rem); font-weight: 700; letter-spacing: -.035em; line-height: 1.05; margin: .25rem 0; white-space: nowrap; }
 .kopf p { color: var(--auf-petrol-leise); }
@@ -92,6 +95,11 @@ i.f-wohnungen { background: var(--wohnung); } i.f-ferien { background: var(--fer
 @media (prefers-color-scheme: dark) { :root { --wand: #e4dccd; --gut: #7fc9b8; } i.f-wohnungen { background: #4fa593; } i.f-ferien { background: #a67fd3; } i.f-monteur { background: #5b9bd8; } }
 
 /* Häuserzeile im Kopf */
+.gesamt { --tilgung: #7dbdd4; --kosten: #a7b6b5; --uebrig: #e8bd45; margin-top: 1.25rem; }
+.kopfzeile { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: .5rem; } .kopfzeile span { color: var(--auf-petrol-leise); }
+.gesamt .balken { height: 1.625rem; border-radius: .5rem; } .gesamt .leerer { border: 1.5px dashed var(--auf-petrol-leise); opacity: .6; }
+.legende { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .35rem .75rem; margin-top: .625rem; font-size: .9375rem; color: var(--auf-petrol-leise); } .legende span { white-space: nowrap; }
+.legende i { display: inline-block; width: .75rem; height: .75rem; border-radius: .2rem; margin-right: .4rem; } .legende b { display: block; color: var(--auf-petrol); font-size: 1.0625rem; }
 .strasse { display: flex; align-items: flex-end; gap: .25rem; margin: 1.25rem -.25rem -1.75rem; }
 .strasse .haus { flex: 0 1 4.5rem; min-width: 0; width: auto; height: auto; aspect-ratio: 1; margin-bottom: -.3rem; }
 
