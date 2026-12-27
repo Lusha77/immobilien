@@ -107,6 +107,17 @@
     };
   }
 
+  // Höchster Kaufpreis, bei dem im Monat `wunsch` übrig bleibt. null = geht zu keinem Preis, Infinity = keine Grenze
+  function preisFuer(e, wunsch) {
+    const frei = e.miete - (e.kosten || 0) - wunsch, satz = (e.zins + e.tilgung) / 1200;
+    if (frei < -1e-9) return null;
+    if (satz === 0) return Infinity;
+    return (Math.max(0, frei) / satz + (e.eigenkapital || 0)) / (1 + (e.steuer + (e.notar || 0) + (e.makler || 0)) / 100);
+  }
+  // Faustregel von ihm: Jahresmiete geteilt durch die Rendite, die er haben will
+  const RENDITE = 6.5;
+  const wertNachRendite = miete => miete * 12 / RENDITE * 100;
+
   // Grunderwerbsteuer in %, Stand 12/2026
   const STEUER = {
     'Baden-Württemberg': 5, 'Bayern': 3.5, 'Berlin': 6, 'Brandenburg': 6.5, 'Bremen': 5.5, 'Hamburg': 5.5,
@@ -127,6 +138,6 @@
     return aus;
   }
 
-  const api = { ezb, zahl, monate, restNach, laufzeit, preis, belegt, objekt, kauf, STEUER };
+  const api = { ezb, zahl, monate, restNach, laufzeit, preis, belegt, objekt, kauf, preisFuer, wertNachRendite, RENDITE, STEUER };
   if (typeof module !== 'undefined') module.exports = api; else root.Rechnen = api;
 })(this);

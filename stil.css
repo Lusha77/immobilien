@@ -16,7 +16,7 @@
 html { -webkit-text-size-adjust: 100%; }
 body { background: var(--grund); color: var(--text); font: 1.0625rem/1.45 ui-rounded, "SF Pro Rounded", system-ui, "Segoe UI", Roboto, sans-serif; font-variant-numeric: tabular-nums; -webkit-tap-highlight-color: transparent; }
 main { max-width: 40rem; margin: 0 auto; padding: 0 1rem calc(7rem + env(safe-area-inset-bottom)); }
-main.mit-ergebnis { padding-bottom: calc(11.5rem + env(safe-area-inset-bottom)); }
+main.mit-ergebnis { padding-bottom: calc(13rem + env(safe-area-inset-bottom)); }
 h1 { font-size: 1.75rem; line-height: 1.15; letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; }
 h2 { font-size: 1.1875rem; margin: 2rem 0 .75rem; }
 a { color: var(--akzent); }
@@ -183,3 +183,18 @@ progress { width: 100%; height: .5rem; accent-color: var(--akzent); }
 .tagpreis { display: flex; align-items: flex-end; flex-wrap: wrap; gap: .75rem; padding: .875rem; border-radius: .875rem; background: color-mix(in srgb, var(--belegt) 12%, var(--karte)); } .tagpreis .feld { flex: 1 1 9rem; margin: 0; } .kalender .tagpreis .knopf { flex: 0 1 auto; border: 1.5px solid var(--akzent); color: var(--akzent); }
 .einzeln h3 { font-size: 1.0625rem; margin-top: 1rem; } .einzeln .hinweis { margin: .15rem 0 .75rem; } .einzeln .paar { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
 .kalender { --belegt: var(--ferien); } .kalender[data-kal=monteur] { --belegt: var(--monteur); }
+
+/* Urteil: rot = Finger weg, grün = lohnt sich. Weiße Schrift, in Hell und Dunkel gleich */
+.rot { background: #b3231a; color: #fff; } .gruen { background: #17703f; color: #fff; }
+.unten.urteilt { align-items: center; } .unten.urteilt span { display: block; color: inherit; font-size: .9375rem; line-height: 1.2; } .unten.urteilt b { display: block; font-size: 1.875rem; line-height: 1.1; font-weight: 800; letter-spacing: -.02em; }
+.unten.rot, .unten.gruen { background: #b3231a; color: #fff; } .unten.gruen { background: #17703f; }
+.unten .knopf { background: #fff; color: #14262a; min-height: 2.75rem; padding: .5rem 1rem; flex: none; }
+.urteil { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-top: .75rem; padding: .7rem .875rem; border-radius: .75rem; } .urteil:not(.rot, .gruen) { background: var(--grund); } .urteil b { font-size: 1.375rem; font-weight: 800; white-space: nowrap; }
+.rechnung .urteil span { color: inherit; }
+#blatt { margin: auto; border: 0; border-radius: 1.25rem; padding: 1.25rem; width: min(30rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; background: var(--karte); color: var(--text); }
+#blatt::backdrop { background: rgb(5 20 20 / .55); } #blatt h2 { margin: 0 0 1rem; outline: 0; } #blatt h3 { font-size: 1.0625rem; margin: 1.25rem 0 .5rem; }
+#blatt ul { padding-left: 1.2rem; display: grid; gap: .5rem; } #blatt textarea { line-height: 1.4; resize: vertical; display: block; } #blatt [hidden] { display: none; }
+.blattkopf { margin: -1.25rem -1.25rem 1.125rem; padding: 1.25rem; } .blattkopf:not(.rot, .gruen) { background: var(--petrol); color: var(--auf-petrol); }
+#blatt .blattkopf h2 { margin: 0; font-size: 1.25rem; } .blattkopf b { font-size: clamp(2.25rem, 12vw, 3rem); font-weight: 800; letter-spacing: -.03em; line-height: 1.1; white-space: nowrap; }
+#angebot { margin-bottom: 1rem; } #angebot .gross { display: block; font-size: 2.25rem; line-height: 1.15; font-weight: 800; letter-spacing: -.02em; } #angebot p { color: var(--leise); } #angebot p.minus { color: var(--minus); margin-top: .35rem; }
+#blatt .fest { position: sticky; bottom: -1.25rem; margin: 1rem -1.25rem -1.25rem; padding: .875rem 1.25rem 1.25rem; background: var(--karte); border-top: 1px solid var(--linie); }

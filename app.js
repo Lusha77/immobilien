@@ -6,6 +6,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const heute = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const zahlText = (n, st = 0) => n.toLocaleString('de-DE', { minimumFractionDigits: st, maximumFractionDigits: st });
 const euro = n => n == null ? 'fehlt' : `${Math.round(n) < 0 ? '−' : ''}${zahlText(Math.abs(Math.round(n)))}\u00a0€`;
+// Mit Vorzeichen: +342 € oder −143 €. ton = Farbe dazu
+const plus = n => (Math.round(n) > 0 ? '+' : '') + euro(n);
+const ton = n => n < -.5 ? 'rot' : n < .5 ? '' : 'gruen';
 const prozent = n => n == null ? '–' : zahlText(n, 1) + ' %';
 const datum = s => s.split('-').reverse().join('.');
 const dauer = m => m == null ? 'fehlt' : m === Infinity ? 'nie, Rate zu niedrig' : m === 0 ? 'abbezahlt' : m < 12 ? `${m} Monate` : `${zahlText(Math.floor(m / 12))} J. ${m % 12} Mon.`;
@@ -527,7 +530,7 @@ function verlauf() {
       const e = zahlenAus(v.eingaben), geht = rechenbar(v.eingaben), k = geht && R.kauf(e), minus = geht && k.uebrig < -.5, id = esc(v.id);
       return `<li class="rechnung"><button type="button" class="auf" data-auf="${id}"><strong>${esc(rechnungsName(v.eingaben))}</strong><span>${v.eingaben.titel?.trim() && v.eingaben.ort ? esc(v.eingaben.ort) + ', ' : ''}${datum(v.datum)}</span></button>
         ${geht ? `<dl class="werte">${zeilen([['Kaufpreis', euro(e.kaufpreis)], ['Kostet zusammen', euro(k.gesamt)], ['Kredit von der Bank', euro(k.kredit)], ['Miete im Monat', euro(e.miete)], ['Kreditrate im Monat', euro(-k.rate)], ['Mietrendite netto', prozent(k.netto)]])}
-        <div class="summe"><dt>${minus ? 'Fehlt im Monat' : 'Bleibt im Monat'}</dt><dd class="${minus ? 'minus' : 'gut'}">${euro(Math.abs(k.uebrig))}</dd></div></dl>` : ''}
+        </dl><p class="urteil ${ton(k.uebrig)}"><span>${minus ? 'Fehlt im Monat' : 'Bleibt im Monat'}</span><b>${plus(k.uebrig)}</b></p>` : ''}
         <div class="knoepfe"><button type="button" class="knopf still" data-auf="${id}">Öffnen</button><button type="button" class="knopf weg" data-weg="${id}">Löschen</button></div></li>`;
     }).join('')}</ul>` : `<p class="hinweis">Hier landen deine Rechnungen. Rechne einen Kauf durch und tippe auf „Im Verlauf speichern“.</p><div class="knoepfe"><a class="knopf" href="#/rechner">Zum Rechner</a></div>`}`;
   seite.querySelectorAll('[data-auf]').forEach(b => b.onclick = () => {
@@ -542,6 +545,88 @@ function verlauf() {
     if (!speichern()) daten.verlauf = alt; else { if (daten.rechner.id === v.id) { daten.rechner.gesichert = false; speichern(); } melden('Gelöscht'); }
     verlauf();
   });
+}
+
+/* ---------- Auswertung und Nachricht an den Makler ---------- */
+const blatt = document.getElementById('blatt');
+function auswertung(e, k) {
+  const u = k.uebrig, rot = u < -.5, wert = R.wertNachRendite(e.miete), grenze = R.preisFuer(e, 0), warum = [];
+  if (rot) {
+    warum.push(k.kosten > e.miete ? `Schon deine Kosten sind höher als die Miete.` : `Die Bank will ${euro(k.rate)} im Monat. Von der Miete ${k.kosten ? `bleiben nach deinen Kosten nur ${euro(e.miete - k.kosten)}` : `kommen nur ${euro(e.miete)}`}.`);
+    warum.push(`Die Immobilie bringt ${prozent(k.netto)} im Jahr, Zins und Tilgung kosten ${prozent(e.zins + e.tilgung)}.`);
+    warum.push(grenze >= 1000 && grenze < e.kaufpreis ? `Auf null kommst du erst, wenn sie höchstens ${euro(Math.floor(grenze / 500) * 500)} kostet.` : 'Auch ein niedrigerer Kaufpreis bringt dich hier nicht auf null.');
+  } else warum.push(k.rate ? `Die Miete zahlt die Bank${k.kosten ? ' und deine Kosten' : ''}${u >= .5 ? `, und ${euro(u)} bleiben übrig` : ', übrig bleibt nichts'}.` : 'Du brauchst keinen Kredit, die Miete bleibt nach Kosten bei dir.');
+  if (e.miete > 0) warum.push(`Bei ${prozent(R.RENDITE)} Rendite ist sie ${euro(wert)} wert. Der Kaufpreis liegt ${Math.abs(e.kaufpreis - wert) < .5 ? 'genau dort' : `${euro(Math.abs(e.kaufpreis - wert))} ${e.kaufpreis > wert ? 'darüber' : 'darunter'}`}.`);
+  if (k.tilgung >= .5) warum.push(`In der Rate stecken ${euro(k.tilgung)} Tilgung. Die sind nicht weg, sie senken deine Schulden.`);
+  if (!k.kosten) warum.push('Kosten sind noch keine eingetragen. Mit Verwaltung und Rücklage bleibt weniger.');
+  blatt.innerHTML = `<div class="blattkopf ${ton(u)}"><h2 id="blatt-titel" tabindex="-1">${rot ? 'Finger weg bei diesem Preis' : u < .5 ? 'Geht genau auf' : 'Lohnt sich'}</h2><p><b>${plus(u)}</b> im Monat</p></div>
+    <dl class="werte">${zeilen([['Miete', plus(e.miete)], ['Kreditrate', euro(-k.rate)], ['Kosten', euro(-k.kosten)]])}<div class="summe"><dt>Im Monat</dt><dd class="${rot ? 'minus' : 'gut'}">${plus(u)}</dd></div></dl>
+    <h3>Warum?</h3><ul>${warum.map(t => `<li>${t}</li>`).join('')}</ul>
+    <div class="knoepfe fest"><button type="button" class="knopf" id="anMakler">Nachricht an den Makler</button><button type="button" class="knopf still" data-zu>Schließen</button></div>`;
+  document.getElementById('anMakler').onclick = () => nachricht(e, k);
+  blattAuf();
+}
+function blattAuf() {
+  blatt.querySelector('[data-zu]').onclick = () => blatt.close();
+  if (!blatt.open) blatt.showModal();
+  blatt.scrollTop = 0; document.getElementById('blatt-titel').focus({ preventScroll: true });
+}
+blatt.onclick = e => { if (e.target === blatt) { const r = blatt.getBoundingClientRect(); if (e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right) blatt.close(); } };
+// Sein Wunsch-Plus steht nicht im Text: Der Makler sieht nur den Preis und die Begründung
+function maklerText(e, k, angebot) {
+  const wo = daten.rechner.ort ? ` in ${daten.rechner.ort}` : '', voll = angebot >= e.kaufpreis;
+  const dabei = ['Kaufnebenkosten', k.kredit > 0 && 'Finanzierung zum aktuellen Zins', k.kosten > 0 && 'laufenden Kosten'].filter(Boolean);
+  return `Guten Tag,
+
+ich interessiere mich ernsthaft für die Immobilie${wo}, die Sie für ${euro(e.kaufpreis)} anbieten.
+
+${voll ? `Ich habe den Kauf durchgerechnet und kann mir den Kauf zu diesem Preis gut vorstellen.` : `Ich habe den Kauf genau durchgerechnet. Die Kaltmiete beträgt ${euro(e.miete)} im Monat, also ${euro(e.miete * 12)} im Jahr. Mit ${dabei.length > 1 ? dabei.slice(0, -1).join(', ') + ' und ' + dabei.at(-1) : dabei[0]} rechnet sich die Immobilie für mich bei einem Kaufpreis von ${euro(angebot)}.
+
+Diesen Preis möchte ich Ihnen gern anbieten.`} Voraussetzung ist, dass Besichtigung, Unterlagen${k.kredit > 0 ? ' und Finanzierung' : ''} passen.
+
+${voll ? 'Ich' : 'Wenn das für Sie infrage kommt, melden Sie sich gern. Ich'} freue mich über einen Terminvorschlag für eine Besichtigung.
+
+Mit freundlichen Grüßen${daten.name ? '\n' + daten.name : ''}`.replace(/\u00a0/g, ' ').replace('Besichtigung, Unterlagen passen', 'Besichtigung und Unterlagen passen');
+}
+function nachricht(e, k) {
+  blatt.innerHTML = `<h2 id="blatt-titel" tabindex="-1">Nachricht an den Makler</h2>
+    ${feld('wunsch', 'So viel soll dir im Monat bleiben', '€', daten.rechner.wunsch ?? '200')}<div id="angebot" role="status"></div>
+    <div id="schreiben"><div class="feld"><label for="text">Nachricht, du kannst sie ändern</label><div class="eingabe"><textarea id="text" rows="12"></textarea></div></div>
+    <div class="knoepfe"><button type="button" class="knopf" id="kopieren">Kopieren</button><button type="button" class="knopf" id="schicken">Verschicken</button></div></div>
+    <div class="knoepfe"><button type="button" class="knopf still" id="zurAuswertung">Zurück</button><button type="button" class="knopf still" data-zu>Schließen</button></div>`;
+  const wunsch = blatt.querySelector('#wunsch'), text = blatt.querySelector('#text'), info = blatt.querySelector('#angebot'), schreiben = blatt.querySelector('#schreiben');
+  let alt = null, geaendert = false;
+  const neu = () => {
+    const w = R.zahl(wunsch.value), gut = w != null && w >= 0, max = gut ? R.preisFuer(e, w) : null;
+    // Immer abrunden, damit der Wunsch sicher übrig bleibt, und nie mehr bieten als verlangt
+    const angebot = max == null ? 0 : Math.min(e.kaufpreis, max >= e.kaufpreis ? e.kaufpreis : Math.floor(max / 500) * 500), geht = angebot >= 1000 || angebot === e.kaufpreis;
+    schreiben.hidden = !gut || !geht;
+    if (!gut) { info.innerHTML = '<p class="minus">Trag einen Betrag ein, zum Beispiel 200.</p>'; return; }
+    daten.rechner.wunsch = wunsch.value; if (!ladefehler) speichern();
+    if (!geht) { info.innerHTML = `<p class="minus"><b>${euro(w)} im Monat sind hier zu keinem Kaufpreis drin.</b> Die Miete ist dafür zu niedrig.</p>`; return; }
+    const weniger = e.kaufpreis - angebot, anteil = weniger / e.kaufpreis * 100, bleibt = R.kauf({ ...e, kaufpreis: angebot }).uebrig;
+    info.innerHTML = weniger ? `<p>Dein Angebot</p><b class="gross">${euro(angebot)}</b><p>${euro(weniger)} weniger als verlangt (${zahlText(anteil)}\u00a0%). Dir bleiben dann ${plus(bleibt)} im Monat.</p>${anteil > 25 ? '<p class="minus">Das ist weit unter dem Preis. Der Verkäufer sagt wahrscheinlich nein.</p>' : ''}`
+      : `<p>Dein Angebot</p><b class="gross">${euro(angebot)}</b><p>Schon beim verlangten Preis bleiben dir ${plus(bleibt)} im Monat.</p>`;
+    // Eigene Änderungen am Text behalten, nur den Preis austauschen
+    const p = n => euro(n).replace(/\u00a0/g, ' ');
+    if (geaendert && alt && alt < e.kaufpreis && weniger && text.value.includes(p(alt))) text.value = text.value.replaceAll(p(alt), p(angebot));
+    else if (alt !== angebot) { text.value = maklerText(e, k, angebot); geaendert = false; }
+    alt = angebot;
+  };
+  wunsch.oninput = neu; text.oninput = () => { geaendert = true; };
+  blatt.querySelector('#zurAuswertung').onclick = () => auswertung(e, k);
+  const kopieren = async () => {
+    try { await navigator.clipboard.writeText(text.value); }
+    catch { text.select(); if (!document.execCommand('copy')) return false; }
+    return true;
+  };
+  const kopf = blatt.querySelector('#kopieren');
+  kopf.onclick = async () => { const ok = await kopieren(); kopf.textContent = ok ? 'Kopiert' : 'Text markieren und kopieren'; setTimeout(() => { kopf.textContent = 'Kopieren'; }, 2500); };
+  blatt.querySelector('#schicken').onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ text: text.value }); return; } catch (x) { if (x.name === 'AbortError') return; } }
+    location.href = `mailto:?subject=${encodeURIComponent('Kaufangebot' + (daten.rechner.ort ? ` Immobilie in ${daten.rechner.ort}` : ''))}&body=${encodeURIComponent(text.value.replace(/\n/g, '\r\n'))}`;
+  };
+  neu(); blattAuf();
 }
 
 /* ---------- Kaufrechner ---------- */
@@ -570,7 +655,7 @@ function rechner() {
     <div class="paar">${f('zins', 'Zinssatz', '%')}${f('tilgung', 'Tilgung am Anfang', '%')}</div><div id="zinsinfo" class="zinsinfo"></div></section>
     <section><h2>Kaufnebenkosten</h2><div class="feld"><label for="land">Bundesland</label><div class="eingabe"><select id="land" name="land"><option value="">Bitte wählen</option>${Object.keys(R.STEUER).map(l => `<option${l === r.land ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
     <div class="paar">${f('steuer', 'Grunderwerbsteuer', '%')}${f('notar', 'Notar, Grundbuch', '%')}${f('makler', 'Makler', '%', '0, wenn ohne Makler')}</div></section></form>
-    <section id="ergebnis"></section><div class="unten" role="status" id="kurz"></div>`;
+    <section id="ergebnis"></section><div class="unten" id="kurz"></div>`;
   const form = seite.querySelector('form');
   const rechne = () => {
     const e = {}; let falsch = false;
@@ -579,11 +664,14 @@ function rechner() {
     if (e.steuer != null) delete offen.land;
     fehltNoch(form, offen);
     const kurz = document.getElementById('kurz'), erg = document.getElementById('ergebnis');
+    kurz.className = 'unten';
     if (falsch || fehlen.length) {
-      kurz.innerHTML = `<span>${falsch ? 'Eine Eingabe ist keine Zahl' : 'Fehlt noch: ' + fehlen.join(', ')}</span>`; erg.innerHTML = ''; return;
+      kurz.innerHTML = `<span role="status">${falsch ? 'Eine Eingabe ist keine Zahl' : 'Fehlt noch: ' + fehlen.join(', ')}</span>`; erg.innerHTML = ''; return;
     }
     const k = R.kauf(e);
-    kurz.innerHTML = `<span>${k.uebrig < -.5 ? 'Fehlt im Monat' : 'Bleibt im Monat'}</span><b>${euro(Math.abs(k.uebrig))}</b>`;
+    kurz.className = `unten urteilt ${ton(k.uebrig)}`;
+    kurz.innerHTML = `<p role="status"><span>${k.uebrig < -.5 ? 'Fehlt im Monat' : 'Bleibt im Monat'}</span><b>${plus(k.uebrig)}</b></p><button type="button" class="knopf" id="auswerten">Auswertung</button>`;
+    document.getElementById('auswerten').onclick = () => auswertung(e, k);
     erg.innerHTML = `<h2>${k.uebrig < -.5 ? 'Die Miete trägt den Kredit nicht' : 'Die Miete trägt den Kredit'}</h2>${mietbalken(k)}
       <h2>Der Kauf</h2>${werte([['Kaufpreis', euro(e.kaufpreis)], ['Grunderwerbsteuer', euro(k.steuer)], ['Notar, Grundbuch', euro(k.notar)], ['Makler', euro(k.makler)], ['Kostet zusammen', euro(k.gesamt)], ['Kredit von der Bank', euro(k.kredit)]])}
       <h2>Kennzahlen</h2>${werte([['Kreditrate im Monat', euro(k.rate)], ['Trägt sich ab einer Miete von', euro(Math.ceil(k.noetig - 1e-6))], ['Mietrendite brutto', prozent(k.brutto)], ['Mietrendite netto', prozent(k.netto)], ['Kaufpreis in Jahresmieten', k.faktor == null ? '–' : zahlText(k.faktor, 1)], ['Kredit abbezahlt in', dauer(k.restMonate)]])}
@@ -612,15 +700,15 @@ function rechner() {
     document.getElementById('schnitt')?.addEventListener('click', () => { auto = true; zinsStand(); merken(); });
   };
   const merken = (geaendert = true) => {
-    const { id, ort, plz, gesichert, bilder } = daten.rechner;
+    const { id, ort, plz, gesichert, bilder, wunsch } = daten.rechner;
     daten.rechner = Object.fromEntries([...form.elements].filter(i => i.name).map(i => [i.name, i.value]));
-    Object.assign(daten.rechner, { id, ort, plz, bilder, gesichert: geaendert ? false : gesichert, zinsAuto: auto });
+    Object.assign(daten.rechner, { id, ort, plz, bilder, wunsch, gesichert: geaendert ? false : gesichert, zinsAuto: auto });
     if (!ladefehler) speichern(); rechne();
   };
   // Eigenkapital, Tilgung und Zinsbindung sind bei jeder Immobilie gleich und bleiben stehen
   const neueRechnung = () => {
-    const { eigenkapital, tilgung, bindung, notar } = daten.rechner;
-    daten.rechner = Object.fromEntries(Object.entries({ eigenkapital, tilgung, bindung, notar }).filter(x => x[1] != null));
+    const { eigenkapital, tilgung, bindung, notar, wunsch } = daten.rechner;
+    daten.rechner = Object.fromEntries(Object.entries({ eigenkapital, tilgung, bindung, notar, wunsch }).filter(x => x[1] != null));
     speichern(); rechner();
   };
   form.oninput = e => {
@@ -680,7 +768,7 @@ function rechner() {
 function zeigen() {
   const [, art = '', id = ''] = location.hash.split('/');
   const o = daten.objekte.find(x => x.id === decodeURIComponent(id));
-  seite.className = '';
+  seite.className = ''; if (blatt.open) blatt.close();
   if (ladefehler) ueberblick();
   else if (art === 'rechner') rechner();
   else if (art === 'verlauf') verlauf();
