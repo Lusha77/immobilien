@@ -63,6 +63,15 @@ function pruefen(d) {
         }
         if (Object.keys(k).length) n[a] = k;
       }
+      // Wer einzieht: Nummer → Einzugstag → Name
+      for (const a of ['ferienName', 'monteurName']) {
+        const k = {};
+        for (const [nr, x] of Object.entries(o[a] && typeof o[a] === 'object' ? o[a] : {})) {
+          const gut = Object.entries(x && typeof x === 'object' ? x : {}).filter(([t, w]) => /^\d{4}-\d\d-\d\d$/.test(t) && typeof w === 'string' && w).map(([t, w]) => [t, w.slice(0, 60)]);
+          if (/^[1-9]\d*$/.test(nr) && gut.length) k[nr] = Object.fromEntries(gut);
+        }
+        if (Object.keys(k).length) n[a] = k;
+      }
       return n;
     }),
   };
@@ -125,6 +134,39 @@ function haus(o) {
   return `<svg class="haus" viewBox="0 0 72 72" aria-hidden="true"><path class="wand" d="M10 26h52v42H10z"/><path class="dach" d="M36 5 67 26H5z"/>${n ? fenster : '<path class="tuer" d="M29 68V46h14v22z"/>'}</svg>`;
 }
 
+/* ---------- Heute: wer zieht ein, wer zieht aus, was ist frei ---------- */
+// Nur Häuser, bei denen der Kalender benutzt wird
+const mitKalender = () => daten.objekte.flatMap(o => Object.keys(KAL).filter(art => o[art] >= 1 && o[KAL[art].k]).map(art => ({ o, art })));
+function bewegungen(tag) {
+  const l = [];
+  for (const { o, art } of mitKalender()) {
+    const alle = bisN(anzahlVon(o, art)), an = t => art === 'monteur' ? buchungen(o, art, t, alle) : alle.flatMap(nr => buchungen(o, art, t, [nr]));
+    for (const g of an(tag)) if (g.von === tag) l.push({ o, art, g, rein: true });
+    for (const g of an(tagPlus(tag, -1))) if (g.bis === tag) l.push({ o, art, g, rein: false });
+  }
+  return l.sort((a, b) => b.rein - a.rein);
+}
+const einheit = (art, n) => art === 'monteur' ? stueck(n, 'Bett', 'Betten') : stueck(n, 'Ferienwohnung', 'Ferienwohnungen');
+let bewegt = [], springe = null;
+function heuteKarte() {
+  const kal = mitKalender(); bewegt = [];
+  if (!kal.length) return '';
+  const t = heute(); bewegt = bewegungen(t);
+  const zahl = (l, art, rein) => l.filter(x => x.art === art && x.rein === rein).reduce((s, x) => s + x.g.nrs.length, 0);
+  const platz = art => { const l = kal.filter(x => x.art === art), alle = l.reduce((s, x) => s + anzahlVon(x.o, art), 0); return { alle, frei: alle - l.reduce((s, x) => s + bisN(anzahlVon(x.o, art)).filter(nr => preisAm(x.o, art, nr, t) != null).length, 0) }; };
+  const arten = ['monteur', 'ferien'].filter(a => kal.some(x => x.art === a)), kacheln = arten.find(a => bewegt.some(x => x.art === a));
+  const freiText = arten.filter(a => a !== kacheln).map(a => { const p = platz(a); return `${p.frei} von ${einheit(a, p.alle)} frei`; }).join(', ');
+  // Der nächste Tag, an dem etwas passiert
+  let naechste = ''; for (let i = 1; i <= 90 && !naechste; i++) {
+    const d = tagPlus(t, i), l = bewegungen(d);
+    if (l.length) naechste = `<b>${i === 1 ? 'Morgen' : 'Als Nächstes am ' + kurzTag(d)}:</b> ` + arten.flatMap(a => [true, false].map(r => [zahl(l, a, r), a, r])).filter(x => x[0]).map(([n, a, r]) => `${einheit(a, n)} ${r ? KAL[a].ein : KAL[a].aus}`).join(', ');
+  }
+  return `<section class="karte heutekarte"><div class="kopfzeile"><h2>Heute</h2><span>${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>
+    ${kacheln ? `<div class="kacheln">${[[zahl(bewegt, kacheln, true), KAL[kacheln].ein], [zahl(bewegt, kacheln, false), KAL[kacheln].aus], [platz(kacheln).frei, 'frei']].map(([n, w]) => `<div><b>${n}</b>${kacheln === 'monteur' ? n === 1 ? 'Bett' : 'Betten' : n === 1 ? 'Wohnung' : 'Wohnungen'}<br>${w}</div>`).join('')}</div>` : '<p>Heute zieht niemand ein oder aus.</p>'}
+    ${bewegt.length ? `<ul>${bewegt.map(({ o, art, g, rein }, i) => { const was = art === 'monteur' ? stueck(g.nrs.length, 'Bett', 'Betten') : o.ferien >= 2 ? `Wohnung ${g.nrs[0]}` : 'Ferienwohnung', W = rein ? KAL[art].ein : KAL[art].aus; return `<li><a href="#/objekt/${encodeURIComponent(o.id)}" data-bewegt="${i}"><i class="pfeil ${rein ? 'rein' : 'raus'}" aria-hidden="true">${rein ? '→' : '←'}</i><span><strong>${g.name ? esc(g.name) : was}</strong><small>${W}${g.name ? ', ' + was : ''}, ${rein ? 'bis ' + kurzTag(g.bis) : 'seit ' + kurzTag(g.von)}<br>${esc(o.name)}</small></span><b>${euro(ertrag(g.nrs, g.von, g.bis, (nr, x) => preisAm(o, art, nr, x)).summe)}</b></a></li>`; }).join('')}</ul>` : ''}
+    ${[freiText, naechste].filter(Boolean).map(x => `<p class="weiter">${x}</p>`).join('')}</section>`;
+}
+
 /* ---------- Überblick ---------- */
 const LOEWE = '<svg class="loewe" viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" d="M24.0 2.5Q35.2 1.4 44.3 11.7Q40.7 11.7 38.2 11.4Q47.9 17.5 46.1 30.5Q43.6 27.4 41.8 25.0Q46.0 36.4 35.7 44.6Q35.7 40.4 35.7 37.5Q33.6 47.0 24.4 47.8Q24.2 47.0 24.0 47.5Q23.8 47.0 23.6 47.8Q14.4 47.0 12.3 37.5Q12.3 40.4 12.3 44.6Q2.0 36.4 6.2 25.0Q4.4 27.4 1.9 30.5Q0.1 17.5 9.8 11.4Q7.3 11.7 3.7 11.7Q12.8 1.4 24.0 2.5z"/><path class="gesicht" d="M15 17.5c-2.6-1-4.2 2.4-1.8 4.3.2 4.200 1.500 7.200 4.300 9.700 1.700 3.600 4 5 6.500 5s4.800-1.400 6.500-5c2.800-2.500 4.100-5.500 4.300-9.700 2.400-1.900.8-5.300-1.800-4.300-2.500-2.300-5.500-3.300-9-3.300s-6.500 1-9 3.300z"/><g class="zuege"><path class="voll" d="M20.300 26.800h7.400c.5 0 .7.6.3 1L24 31.200l-4-3.400c-.4-.4-.2-1 .3-1zM18.600 20.800l3 1.500-2.600.9zM29.400 20.800l-3 1.500 2.600.9z"/><path d="M24 31v1.800m0 0c-1 1.300-2.600 1.300-3.600.4m3.600-.4c1 1.300 2.600 1.300 3.600.4"/></g></svg>';
 // Alle Einnahmen zusammen: was an Kredit und Kosten weggeht und was übrig bleibt
@@ -153,7 +195,7 @@ function ueberblick() {
       : `${gesamtbalken(0, 0, 0, 0)}<p class="was">${alle.length === 1 ? 'Dein Objekt ist' : `Deine ${alle.length} Objekte sind`} eingetragen.</p><p>Tipp eins an und ergänze Einnahmen und Kredit. Dann siehst du hier, was jeden Monat übrig bleibt.</p>`}
       ${fertig.length && !(sf && vf) ? `<dl>
       ${sf ? '' : `<div><dt>Noch offen</dt><dd>${euro(summe('schuld'))}</dd></div>`}${vf ? '' : `<div><dt>Gehört schon dir</dt><dd>${euro(summe('vermoegen'))}</dd></div>`}</dl>` : ''}
-      <div class="strasse" aria-hidden="true">${daten.objekte.slice(0, 6).map(o => haus(o)).join('')}</div></header>
+      <div class="strasse" aria-hidden="true">${daten.objekte.slice(0, 6).map(o => haus(o)).join('')}</div></header>${heuteKarte()}
       ${vf && fertig.length ? `<p class="hinweis">Bei ${vf} ${vf === 1 ? 'Objekt fehlt' : 'Objekten fehlen'} Wert oder Restschuld.</p>` : ''}
       ${erinnerung()}<h2>Deine Immobilien</h2>
       <ul class="liste">${alle.map(({ o, w }) => `<li><a href="#/objekt/${encodeURIComponent(o.id)}"><div class="oben">${haus(o)}<div><strong>${esc(o.name)}</strong><span>${ort(o)}</span><div class="arten">${einheiten(o)}</div></div></div>
@@ -161,6 +203,11 @@ function ueberblick() {
         : `<div class="fuss zahlen"><span>Einnahmen<b>${euro(w.miete)}</b></span><span>Abzüge<b>${euro(-(w.kosten + w.rate))}</b></span><span>${Math.round(w.uebrig) < 0 ? 'Fehlt' : 'Bleibt übrig'}<b class="${Math.round(w.uebrig) < 0 ? 'minus' : 'gut'}">${euro(Math.abs(w.uebrig))}</b></span></div>`}</a></li>`).join('')}</ul>
       <div class="knoepfe"><a class="knopf" href="#/neu">Objekt eintragen</a></div>${sicherung()}`;
   }
+  // Antippen führt direkt zu dieser Buchung im Kalender
+  seite.querySelectorAll('[data-bewegt]').forEach(a => a.addEventListener('click', () => {
+    const { o, art, g, rein } = bewegt[a.dataset.bewegt], kal = kalStand(o, art);
+    kal.tag = rein ? g.von : tagPlus(g.bis, -1); kal.monat = kal.tag.slice(0, 7); kal.nr = g.nrs[0]; springe = { id: o.id, art };
+  }));
   document.getElementById('sichern')?.addEventListener('click', sichern);
   document.getElementById('jetzt')?.addEventListener('click', sichern);
   document.getElementById('spaeter')?.addEventListener('click', () => { daten.erinnern = inTagen(7); if (speichern()) { seite.querySelector('.erinnerung').remove(); melden('Ich erinnere dich in einer Woche'); } });
@@ -242,8 +289,8 @@ function objektHtml(o) {
    Der Tag des Auszugs zählt nicht mit. `…Start` merkt sich die Einzugstage, damit zwei Buchungen direkt hintereinander getrennt bleiben. */
 const monatsname = t => new Date(+t.slice(0, 4), t.slice(5, 7) - 1, 1).toLocaleDateString('de-DE', { month: 'long' });
 const KAL = {
-  ferien: { k: 'kalender', start: 'ferienStart', titel: 'Kalender Ferienwohnungen', eins: 'Wohnung', gruppe: 'Ferienwohnung', preis: 'Preis pro Nacht', tage: ['Nacht', 'Nächte'], ein: 'Anreise', aus: 'Abreise', die: 'die' },
-  monteur: { k: 'monteurKalender', start: 'monteurStart', titel: 'Kalender Monteurbetten', eins: 'Bett', gruppe: 'Monteurbett', preis: 'Preis pro Bett und Tag', tage: ['Tag', 'Tage'], ein: 'Einzug', aus: 'Auszug', die: 'der' },
+  ferien: { k: 'kalender', start: 'ferienStart', namen: 'ferienName', titel: 'Kalender Ferienwohnungen', eins: 'Wohnung', gruppe: 'Ferienwohnung', preis: 'Preis pro Nacht', tage: ['Nacht', 'Nächte'], ein: 'Anreise', aus: 'Abreise', die: 'die' },
+  monteur: { k: 'monteurKalender', start: 'monteurStart', namen: 'monteurName', titel: 'Kalender Monteurbetten', eins: 'Bett', gruppe: 'Monteurbett', preis: 'Preis pro Bett und Tag', tage: ['Tag', 'Tage'], ein: 'Einzug', aus: 'Auszug', die: 'der' },
 };
 const tageWort = (n, art) => stueck(n, ...KAL[art].tage), belegtText = (n, art) => `${tageWort(n, art)} belegt`;
 const viele = (o, art) => art === 'monteur' && o.monteur >= 2;
@@ -273,28 +320,29 @@ function kalStand(o, art) {
   return kal;
 }
 // Die Buchungen an einem Tag: Betten mit gleichem Einzug und Auszug gehören zusammen
-function buchungen(o, art, t) {
-  const kal = kalStand(o, art), start = o[KAL[art].start] || {}, da = (nr, x) => preisAm(o, art, nr, x) != null, g = {};
+function buchungen(o, art, t, nummer = viele(o, art) ? belegteBetten(o, t) : [kalStand(o, art).nr]) {
+  const namen = o[KAL[art].namen] || {}, start = o[KAL[art].start] || {}, da = (nr, x) => preisAm(o, art, nr, x) != null, g = {};
   if (!t) return [];
-  for (const nr of viele(o, art) ? belegteBetten(o, t) : [kal.nr]) {
+  for (const nr of nummer) {
     if (!da(nr, t)) continue;
     let von = t, bis = tagPlus(t, 1);
     while (!start[nr]?.[von] && da(nr, tagPlus(von, -1))) von = tagPlus(von, -1);
     while (da(nr, bis) && !start[nr]?.[bis]) bis = tagPlus(bis, 1);
-    (g[von + bis] ??= { von, bis, nrs: [] }).nrs.push(nr);
+    const name = namen[nr]?.[von] || '';
+    (g[von + bis + name] ??= { von, bis, name, nrs: [] }).nrs.push(nr);
   }
   return Object.values(g);
 }
 // Belegung ändern und speichern. Klappt das Speichern nicht, bleibt alles wie vorher
 function kalAendern(o, art, tun) {
-  const { k, start } = KAL[art], alt = { [k]: o[k], [start]: o[start] }, kopie = x => JSON.parse(JSON.stringify(x || {})), tage = kopie(o[k]), marken = kopie(o[start]);
-  tun(tage, marken);
-  for (const [name, x] of [[k, tage], [start, marken]]) {
+  const { k, start, namen } = KAL[art], alt = { [k]: o[k], [start]: o[start], [namen]: o[namen] }, kopie = x => JSON.parse(JSON.stringify(x || {})), tage = kopie(o[k]), marken = kopie(o[start]), wer = kopie(o[namen]);
+  tun(tage, marken, wer);
+  for (const [name, x] of [[k, tage], [start, marken], [namen, wer]]) {
     for (const nr of Object.keys(x)) if (!Object.keys(x[nr]).length) delete x[nr];
     if (Object.keys(x).length) o[name] = x; else delete o[name];
   }
   if (speichern()) return true;
-  for (const name of [k, start]) if (alt[name]) o[name] = alt[name]; else delete o[name];
+  for (const name of [k, start, namen]) if (alt[name]) o[name] = alt[name]; else delete o[name];
   return false;
 }
 function tageRaster(monat, knopf) {
@@ -326,8 +374,9 @@ function kalender(o, art) {
 // Unter dem Kalender: jede Buchung am angetippten Tag
 function buchungKarte(o, art, g, i) {
   const K = KAL[art], t = kale[art].tag, dauer = tageDazwischen(g.von, g.bis).length, p = gleicherPreis(g.nrs.map(nr => preisAm(o, art, nr, t)));
-  return `<div class="tagpreis" data-buchung="${i}"><p>${viele(o, art) ? `<b>${stueck(g.nrs.length, 'Bett', 'Betten')}</b> (${g.nrs.length === 1 ? 'Bett' : 'Betten'} ${nummern(g.nrs)})<br>` : ''}${K.ein} <b>${kurzTag(g.von)}</b>, ${K.aus} <b>${kurzTag(g.bis)}</b>, ${tageWort(dauer, art)}</p>
+  return `<div class="tagpreis" data-buchung="${i}" data-nrs="${g.nrs}" data-von="${g.von}" data-bis="${g.bis}"><p>${viele(o, art) ? `<b>${stueck(g.nrs.length, 'Bett', 'Betten')}</b> (${g.nrs.length === 1 ? 'Bett' : 'Betten'} ${nummern(g.nrs)})<br>` : ''}${K.ein} <b>${kurzTag(g.von)}</b>, ${K.aus} <b>${kurzTag(g.bis)}</b>, ${tageWort(dauer, art)}</p>
     ${ertragText(ertrag(g.nrs, g.von, g.bis, (nr, x) => preisAm(o, art, nr, x)), art)}
+    ${textfeld(`wer${art === 'ferien' ? '' : 'M'}${i || ''}`, 'Wer zieht ein?', g.name, 'Name oder Firma')}
     ${feld(`tagpreis${art === 'ferien' ? '' : 'M'}${i || ''}`, `Preis${viele(o, art) ? ' pro Bett' : ''} am ${kurzTag(t)}`, '€', fuerFeld(p, ''), p == null ? 'Die Betten haben verschiedene Preise.' : '')}
     ${dauer > 1 ? `<button type="button" class="knopf still" data-ganz>Preis für alle ${tageWort(dauer, art)}</button>` : ''}
     <button type="button" class="knopf still" data-anfang>${K.ein} ändern</button><button type="button" class="knopf still" data-ende>${K.aus} ändern</button><button type="button" class="knopf still" data-frei>Eintrag entfernen</button></div>`;
@@ -349,6 +398,9 @@ function ertrag(nrs, von, bis, preis) {
   const tage = tageDazwischen(von, bis), summe = nrs.reduce((s, nr) => s + tage.reduce((x, t) => x + preis(nr, t), 0), 0);
   return { tage: tage.length, summe, woche: summe / tage.length * 7 };
 }
+// Die Buchung, die in einer Karte steht
+const ausKarte = (o, art, b) => { const { nrs, von, bis } = b.dataset; return { von, bis, nrs: nrs.split(',').map(Number), name: o[KAL[art].namen]?.[nrs.split(',')[0]]?.[von] || '' }; };
+const benennen = (wer, nrs, von, name) => { for (const nr of nrs) if (name) (wer[nr] ??= {})[von] = name; else if (wer[nr]) delete wer[nr][von]; };
 function kalenderTippen(o, art) {
   const K = KAL[art], kal = kalStand(o, art), mehr = viele(o, art), n = anzahlVon(o, art), da = `.kalender[data-kal=${art}]`, k = seite.querySelector(da), preis = k.querySelector('[id^=kalpreis]'), zahl = k.querySelector('#bettenzahl');
   // Neu zeichnen, ohne dass der Kalender unter dem Finger wegrutscht
@@ -370,10 +422,13 @@ function kalenderTippen(o, art) {
       // Bei einer Wohnung gehört der Preis oben dazu und wird gleich gemerkt
       else if (o[art] === 1) o[art + 'Preis'] = z; else o[art + 'Preise'] = { ...o[art + 'Preise'], [kal.nr]: z };
       if (speichern()) rundherum(o, art, k, ['.tage', '.kalender > .werte']);
+    } else if (i.id.startsWith('wer')) {
+      const g = ausKarte(o, art, i.closest('[data-buchung]'));
+      kalAendern(o, art, (x, s, wer) => { for (const nr of g.nrs) (s[nr] ??= {})[g.von] = 1; benennen(wer, g.nrs, g.von, i.value.trim().slice(0, 60)); });
     } else if (i.id.startsWith('tagpreis')) {
       if (z == null) { fehler(i, ''); return; }
       if (!(z >= 0)) { fehler(i, 'Bitte nur eine Zahl eingeben'); return; }
-      fehler(i, ''); const g = buchungen(o, art, kal.tag)[i.closest('[data-buchung]').dataset.buchung];
+      fehler(i, ''); const g = ausKarte(o, art, i.closest('[data-buchung]'));
       if (kalAendern(o, art, x => { for (const nr of g.nrs) x[nr][kal.tag] = z; })) {
         rundherum(o, art, k, ['.tage', '.kalender > .werte']);
         i.closest('[data-buchung]').querySelector('.ertrag').outerHTML = ertragText(ertrag(g.nrs, g.von, g.bis, (nr, x) => preisAm(o, art, nr, x)), art);
@@ -383,14 +438,14 @@ function kalenderTippen(o, art) {
   // Leer gelassen: der alte Preis gilt weiter und steht wieder da
   k.addEventListener('focusout', e => {
     if (!e.target.id?.startsWith('tagpreis') || e.target.value.trim()) return;
-    const g = buchungen(o, art, kal.tag)[e.target.closest('[data-buchung]').dataset.buchung]; if (g) e.target.value = fuerFeld(gleicherPreis(g.nrs.map(nr => preisAm(o, art, nr, kal.tag))), '');
+    const g = ausKarte(o, art, e.target.closest('[data-buchung]')); e.target.value = fuerFeld(gleicherPreis(g.nrs.map(nr => preisAm(o, art, nr, kal.tag))), '');
   });
   const buchen = von => {
     if (mehr && !kal.wahl.length && !kal.zahl) { fehler(zahl, `Bitte 1 bis ${n} eintragen`); zahl.focus(); return; }
     const nrs = !mehr ? [kal.nr] : kal.wahl.length ? kal.wahl : bisN(n), wert = nr => mehr ? kal.preis ?? R.preis(o, art, nr) : R.zahl(preis.value);
     if (!nrs.every(nr => wert(nr) > 0)) { fehler(preis, `Erst den ${K.preis} eintragen`); preis.focus(); return; }
-    zeitraum(o, art, { nrs, zahl: mehr && !kal.wahl.length ? kal.zahl : nrs.length, von, monat: kal.monat, preis: wert }, (a, b, frei) => {
-      const ok = kalAendern(o, art, (x, s) => { for (const nr of frei) { for (const t of tageDazwischen(a, b)) (x[nr] ??= {})[t] = wert(nr); (s[nr] ??= {})[a] = 1; if (x[nr][b] != null) s[nr][b] = 1; } });
+    zeitraum(o, art, { nrs, zahl: mehr && !kal.wahl.length ? kal.zahl : nrs.length, von, monat: kal.monat, preis: wert }, (a, b, frei, name) => {
+      const ok = kalAendern(o, art, (x, s, wer) => { benennen(wer, frei, a, name); for (const nr of frei) { for (const t of tageDazwischen(a, b)) (x[nr] ??= {})[t] = wert(nr); (s[nr] ??= {})[a] = 1; if (x[nr][b] != null) s[nr][b] = 1; } });
       if (ok) { kal.tag = a; kal.monat = a.slice(0, 7); melden(`Eingetragen: ${mehr ? stueck(frei.length, 'Bett', 'Betten') + ', ' : ''}${kurzTag(a)} bis ${kurzTag(b)}`); }
       neu(`[data-tag="${a}"]`);
     });
@@ -410,8 +465,9 @@ function kalenderTippen(o, art) {
       if (buchungen(o, art, d.tag).length) { kal.tag = d.tag; return neu(`[data-tag="${d.tag}"]`); }
       return buchen(d.tag);
     }
-    const g = buchungen(o, art, kal.tag)[b.closest('[data-buchung]')?.dataset.buchung]; if (!g) return;
-    const weg = (x, s) => { for (const nr of g.nrs) { for (const t of tageDazwischen(g.von, g.bis)) delete x[nr][t]; if (s[nr]) delete s[nr][g.von]; } };
+    const karte = b.closest('[data-buchung]'); if (!karte) return;
+    const g = ausKarte(o, art, karte);
+    const weg = (x, s, wer) => { benennen(wer, g.nrs, g.von, ''); for (const nr of g.nrs) { for (const t of tageDazwischen(g.von, g.bis)) delete x[nr][t]; if (s[nr]) delete s[nr][g.von]; } };
     if ('ganz' in d) {
       const jeder = Object.fromEntries(g.nrs.map(nr => [nr, preisAm(o, art, nr, kal.tag)]));
       if (kalAendern(o, art, x => { for (const nr of g.nrs) for (const t of tageDazwischen(g.von, g.bis)) x[nr][t] = jeder[nr]; })) melden('Preis gilt für alle ' + K.tage[1]);
@@ -425,7 +481,7 @@ function kalenderTippen(o, art) {
       // Bisherige Tage behalten ihren Preis, neue bekommen den vom nächsten Tag der Buchung
       const alt = Object.fromEntries(g.nrs.map(nr => [nr, { ...o[K.k][nr] }])), wert = (nr, t) => alt[nr][t < g.von ? g.von : t < g.bis ? t : tagPlus(g.bis, -1)];
       zeitraum(o, art, { nrs: g.nrs, zahl: g.nrs.length, von: vorn ? null : g.von, fest: vorn ? g.bis : null, bisher: g, monat: (vorn ? g.von : g.bis).slice(0, 7), preis: wert }, (a, bis, nrs) => {
-        if (kalAendern(o, art, (x, s) => { weg(x, s); for (const nr of nrs) { x[nr] ??= {}; for (const t of tageDazwischen(a, bis)) x[nr][t] = wert(nr, t); (s[nr] ??= {})[a] = 1; if (x[nr][bis] != null) s[nr][bis] = 1; } })) melden(vorn ? `${K.ein} ist jetzt am ${kurzTag(a)}` : `${K.aus} ist jetzt am ${kurzTag(bis)}`);
+        if (kalAendern(o, art, (x, s, wer) => { weg(x, s, wer); benennen(wer, nrs, a, g.name); for (const nr of nrs) { x[nr] ??= {}; for (const t of tageDazwischen(a, bis)) x[nr][t] = wert(nr, t); (s[nr] ??= {})[a] = 1; if (x[nr][bis] != null) s[nr][bis] = 1; } })) melden(vorn ? `${K.ein} ist jetzt am ${kurzTag(a)}` : `${K.aus} ist jetzt am ${kurzTag(bis)}`);
         if (kal.tag < a || kal.tag >= bis) { kal.tag = a; kal.monat = a.slice(0, 7); }
         neu(`[data-tag="${kal.tag}"]`);
       });
@@ -467,14 +523,17 @@ function zeitraum(o, art, { nrs, zahl, von, fest, bisher, monat, preis }, fertig
     blattAuf(); if (wahl) blatt.querySelector(wahl)?.focus({ preventScroll: true });
   };
   // Dritter Schritt: Woche und Gesamt ansehen, erst OK trägt ein
+  let name = '';
   const pruefSchritt = aus => {
     const betten = durch(ein, aus).slice(0, zahl);
     blatt.innerHTML = `<h2 id="blatt-titel" tabindex="-1">Passt das?</h2>
       <p class="schritt">${wer ? `<b>${wer}</b><br>` : ''}${K.ein} <b>${kurzTag(ein)}</b>, ${K.aus} <b>${kurzTag(aus)}</b></p>
       ${ertragText(ertrag(betten, ein, aus, preis), art)}
+      ${bisher ? '' : textfeld('werNeu', 'Wer zieht ein?', name, 'Name oder Firma, kann leer bleiben')}
       <p class="hinweis">Das sind deine Einnahmen, Kosten und Kredit sind noch nicht abgezogen.</p>
       <div class="knoepfe"><button type="button" class="knopf voll" data-ok>OK</button><button type="button" class="knopf still" data-zurueck>${fest ? K.ein : K.aus} ändern</button><button type="button" class="knopf still" data-zu>Abbrechen</button></div>`;
-    blatt.querySelector('[data-ok]').onclick = () => { blatt.close(); fertig(ein, aus, betten); };
+    blatt.querySelector('#werNeu')?.addEventListener('input', i => { name = i.target.value.trim().slice(0, 60); });
+    blatt.querySelector('[data-ok]').onclick = () => { blatt.close(); fertig(ein, aus, betten, name); };
     blatt.querySelector('[data-zurueck]').onclick = () => { if (fest) ein = null; zeichnen(); };
     blattAuf();
   };
@@ -625,7 +684,7 @@ function formular(o, neu) {
     // Ergibt sich die Tilgung aus den anderen Angaben, wird sie nicht extra gespeichert: Sie ändert sich jeden Monat
     if (n.tilgung == null || n.restschuld === 0 || n.restschuld > 0 && n.zins != null && n.rate != null) { if (!Number.isNaN(n.tilgung)) delete n.tilgung; }
     n.name = name.value.trim() || (streng ? '' : fokus.name === 'name' ? fokus.wert : o.name); n.adresse = el.adresse.value.trim(); n.notiz = el.notiz.value.trim();
-    for (const { k, start } of Object.values(KAL)) { if (o[k]) n[k] = o[k]; if (o[start]) n[start] = o[start]; }
+    for (const { k, start, namen } of Object.values(KAL)) for (const x of [k, start, namen]) if (o[x]) n[x] = o[x];
     n.stand = el.stand.value && el.stand.value <= heute() ? el.stand.value : streng ? heute() : o.stand || heute();
     if (streng) { fehler(name, n.name ? '' : 'Bitte einen Namen eingeben'); if (!n.name) erstes = name; }
     return { n, erstes };
@@ -1016,6 +1075,8 @@ function zeigen() {
   else ueberblick();
   document.querySelectorAll('#leiste a').forEach(a => { if ((a.dataset.tab === 'rechner') === (art === 'rechner' || art === 'verlauf')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   scrollTo(0, 0);
+  if (springe && art === 'objekt' && o?.id === springe.id) seite.querySelector(`.kalender[data-kal=${springe.art}] .monat`)?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  springe = null;
 }
 addEventListener('hashchange', zeigen);
 // Über Mitternacht offen gelassen: Restschuld neu rechnen, aber kein Formular stören
