@@ -491,9 +491,9 @@ function feld(id, label, einheit, wert, hilfe = '') {
 const textfeld = (id, label, wert, platz) => `<div class="feld"><label for="${id}">${label}</label><div class="eingabe"><input id="${id}" name="${id}" autocomplete="off" maxlength="120" placeholder="${platz}" value="${esc(wert)}"></div></div>`;
 function lesen(input) {
   const n = R.zahl(input.value, input.dataset.zahl === '%');
-  const schlecht = n != null && !(n >= 0);
-  fehler(input, schlecht ? 'Bitte nur eine Zahl eingeben' : '');
-  return schlecht ? NaN : n;
+  const schlecht = n != null && !(n >= 0), zuViel = input.name.endsWith('Tage') && n > 31;
+  fehler(input, schlecht ? 'Bitte nur eine Zahl eingeben' : zuViel ? 'Höchstens 31' : '');
+  return schlecht || zuViel ? NaN : n;
 }
 // Was noch gebraucht wird: leicht rot, mit „fehlt noch“ im leeren Feld, sonst am Namen
 function fehltNoch(form, liste) {
@@ -526,7 +526,7 @@ function formular(o, neu) {
   if (neu && Object.keys(o).length) delete daten.entwuerfe.neu;
   const entwurf = daten.entwuerfe[schluessel];
   const f = (k, l, e, h) => feld(k, l, e, fuerFeld(o[k], e === '%' ? '%' : ''), h);
-  seite.innerHTML = `<div class="titel"><a class="zurueck" href="${neu ? '#/' : '#/objekt/' + encodeURIComponent(o.id)}">‹ Zurück</a><h1>${neu ? 'Objekt eintragen' : 'Objekt bearbeiten'}</h1><p>Nur der Name muss sein. Den Rest kannst du später ergänzen.</p></div>
+  seite.innerHTML = `<div class="titel"><a class="zurueck" href="${neu ? '#/' : '#/objekt/' + encodeURIComponent(o.id)}">‹ Zurück</a><h1>${neu ? 'Objekt eintragen' : 'Objekt bearbeiten'}</h1><p>${neu ? 'Nur der Name muss sein. Den Rest kannst du später ergänzen.' : 'Jede Änderung wird sofort gespeichert.'}</p></div>
     <form novalidate class="bloecke"><section>${textfeld('name', 'Name', o.name, 'z. B. Wohnung Lindenstraße')}${textfeld('adresse', 'Adresse', o.adresse, 'Straße, Ort')}</section>
     <section><h2>Wohnungen, fest vermietet</h2><div class="paar">${f('wohnungen', 'Anzahl', 'Stück')}${f('miete', 'Kaltmiete im Monat', '€', 'Alle zusammen, ohne Nebenkosten')}</div>${f('eigen', 'Eigenbedarf', 'Stück', 'Wohnungen, in denen du selbst wohnst. Oben nicht mitzählen.')}</section>
     <details${o.ferien > 0 ? ' open' : ''}><summary>Ferienwohnungen</summary>${f('ferien', 'Anzahl', 'Stück', 'Ist eine fest vermietet? Dann zähl sie oben bei den Wohnungen mit.')}<div class="paar">${f('ferienPreis', 'Preis pro Nacht', '€')}${f('ferienTage', 'Belegt im Monat', 'Nächte', 'Im Schnitt, pro Ferienwohnung')}</div><div class="einzeln" data-art="ferien"></div><p class="hinweis">Genauer geht es mit dem Kalender. Du findest ihn nach dem Speichern auf der Seite des Hauses.</p></details>
@@ -536,10 +536,21 @@ function formular(o, neu) {
     <div class="paar">${f('zins', 'Zinssatz im Jahr', '%')}${f('tilgung', 'Tilgung im Monat', '€')}</div><p class="hinweis" id="tilginfo" role="status"></p></section>
     <section><h2>Wert</h2><div class="paar">${f('kaufpreis', 'Kaufpreis', '€')}${f('wert', 'Heutiger Wert', '€', 'Leer lassen, wenn du ihn nicht kennst')}</div></section>
     <section><div class="feld"><label for="notiz">Notiz</label><div class="eingabe"><textarea id="notiz" name="notiz" rows="3" maxlength="2000">${esc(o.notiz)}</textarea></div></div></section>
-    <div class="knoepfe"><button class="knopf">Speichern</button>${neu ? '' : '<button type="button" class="knopf weg">Löschen</button>'}</div></form>`;
+    <div class="knoepfe"><button class="knopf">${neu ? 'Speichern' : 'Fertig'}</button>${neu ? '' : '<button type="button" class="knopf still" id="zurueck" hidden>Änderungen zurücknehmen</button><button type="button" class="knopf weg">Löschen</button>'}</div></form>`;
   const form = seite.querySelector('form');
   // Angefangenes bleibt erhalten, auch wenn die App geschlossen wird
-  const merken = () => { daten.entwuerfe[schluessel] = Object.fromEntries([...form.elements].filter(i => i.name).map(i => [i.name, i.value])); speichern(); };
+  const merken = () => {
+    if (!neu) return sofort();
+    daten.entwuerfe[schluessel] = Object.fromEntries([...form.elements].filter(i => i.name).map(i => [i.name, i.value])); speichern();
+  };
+  // Eigene Immobilie bearbeiten: jede Änderung gilt sofort. Was keine gültige Zahl ist, lässt den alten Wert stehen
+  const vorher = o;
+  const sofort = () => {
+    const { n } = auslesen(false), alt = daten.objekte;
+    daten.objekte = alt.map(x => x.id === n.id ? n : x);
+    if (!speichern()) { daten.objekte = alt; return false; }
+    o = n; form.querySelector('#zurueck').hidden = false; return true;
+  };
   // Ab zwei Wohnungen oder Betten: für jede ein eigenes Preisfeld
   const einzeln = (werte = {}) => form.querySelectorAll('.einzeln').forEach(b => {
     const a = b.dataset.art, n = R.zahl(form.elements[a].value), anzahl = n >= 2 ? Math.min(60, Math.floor(n)) : 0;
@@ -570,8 +581,8 @@ function formular(o, neu) {
   if (entwurf) {
     for (const [k, v] of Object.entries(entwurf)) { const i = form.elements.namedItem(k); if (i) i.value = v; }
     form.querySelectorAll('details').forEach(d => { if ([...d.querySelectorAll('input')].some(i => i.value)) d.open = true; });
-    form.insertAdjacentHTML('beforebegin', '<div class="entwurf"><p>Deine angefangenen Eingaben sind noch da. Zum Übernehmen unten auf „Speichern“ tippen.</p><button type="button" class="knopf still">Verwerfen</button></div>');
-    seite.querySelector('.entwurf button').onclick = () => { delete daten.entwuerfe[schluessel]; speichern(); formular(neu ? {} : o, neu); };
+    form.insertAdjacentHTML('beforebegin', '<div class="entwurf"><p>' + (neu ? 'Deine angefangenen Eingaben sind noch da. Zum Übernehmen unten auf „Speichern“ tippen.' : 'Deine angefangenen Eingaben sind jetzt gespeichert.') + '</p><button type="button" class="knopf still">' + (neu ? 'Verwerfen' : 'Zurücknehmen') + '</button></div>');
+    seite.querySelector('.entwurf button').onclick = () => { if (!neu) return form.querySelector('#zurueck').click(); delete daten.entwuerfe[schluessel]; speichern(); formular({}, neu); };
   } else if (neu && Object.keys(o).length) merken();
   einzeln(entwurf);
   if (!form.elements.rate.value) fuehrt = 'tilgung';
@@ -593,11 +604,19 @@ function formular(o, neu) {
   form.addEventListener('input', offen); offen();
   // Feld verlassen: ein geleertes Feld füllt sich aus den anderen wieder
   form.addEventListener('focusout', e => { if (['rate', 'tilgung', 'restschuld', 'zins'].includes(e.target.name)) setTimeout(() => { if (form.isConnected) { const vor = form.elements.rate.value + '|' + form.elements.tilgung.value; kreditRechnen(); if (vor !== form.elements.rate.value + '|' + form.elements.tilgung.value) { merken(); offen(); } } }); });
-  form.onsubmit = e => {
-    e.preventDefault();
-    const n = { id: o.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6) };
+  // Wert beim Antippen des Feldes: Wird daraus Unsinn, gilt dieser weiter und nicht das halb Getippte
+  const bisher = name => { const [art, nr] = name.split('Preis_'); return (nr ? o[art + 'Preise']?.[nr] : o[name]) ?? null; };
+  let fokus = {};
+  form.addEventListener('focusin', e => { if (e.target.name) fokus = { name: e.target.name, wert: bisher(e.target.name) }; });
+  // Das ganze Formular als Objekt. streng = Fehler anzeigen und die erste falsche Stelle melden
+  function auslesen(streng) {
+    const n = { id: o.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, el = form.elements, name = el.namedItem('name');
     let erstes = null;
-    form.querySelectorAll('[data-zahl]').forEach(i => { n[i.name] = lesen(i); if (i.name.endsWith('Tage') && n[i.name] > 31) { fehler(i, 'Höchstens 31'); n[i.name] = NaN; } if (Number.isNaN(n[i.name])) erstes ??= i; });
+    form.querySelectorAll('[data-zahl]').forEach(i => {
+      const z = streng ? lesen(i) : R.zahl(i.value, i.dataset.zahl === '%'), zuViel = i.name.endsWith('Tage') && z > 31;
+      n[i.name] = z != null && !(z >= 0) || zuViel ? NaN : z;
+      if (Number.isNaN(n[i.name])) { erstes ??= i; if (!streng) n[i.name] = i.name === fokus.name ? fokus.wert : bisher(i.name); }
+    });
     for (const a of ['ferien', 'monteur']) {
       const anzahl = n[a] >= 2 ? n[a] : 0, preise = Object.fromEntries(Object.entries(o[a + 'Preise'] || {}).filter(([nr]) => +nr > anzahl));
       for (const k of Object.keys(n)) if (k.startsWith(a + 'Preis_')) { if (n[k] != null) preise[k.split('_')[1]] = n[k]; delete n[k]; }
@@ -605,18 +624,35 @@ function formular(o, neu) {
     }
     // Ergibt sich die Tilgung aus den anderen Angaben, wird sie nicht extra gespeichert: Sie ändert sich jeden Monat
     if (n.tilgung == null || n.restschuld === 0 || n.restschuld > 0 && n.zins != null && n.rate != null) { if (!Number.isNaN(n.tilgung)) delete n.tilgung; }
-    const el = form.elements, name = el.namedItem('name');
-    n.name = name.value.trim(); n.adresse = el.adresse.value.trim(); n.notiz = el.notiz.value.trim();
+    n.name = name.value.trim() || (streng ? '' : fokus.name === 'name' ? fokus.wert : o.name); n.adresse = el.adresse.value.trim(); n.notiz = el.notiz.value.trim();
     for (const { k, start } of Object.values(KAL)) { if (o[k]) n[k] = o[k]; if (o[start]) n[start] = o[start]; }
-    n.stand = el.stand.value && el.stand.value <= heute() ? el.stand.value : heute();
-    fehler(name, n.name ? '' : 'Bitte einen Namen eingeben'); if (!n.name) erstes = name;
+    n.stand = el.stand.value && el.stand.value <= heute() ? el.stand.value : streng ? heute() : o.stand || heute();
+    if (streng) { fehler(name, n.name ? '' : 'Bitte einen Namen eingeben'); if (!n.name) erstes = name; }
+    return { n, erstes };
+  }
+  form.onsubmit = e => {
+    e.preventDefault();
+    const { n, erstes } = auslesen(true);
     if (erstes) { const zu = erstes.closest('details'); if (zu) zu.open = true; erstes.focus(); return; }
+    // Beim Bearbeiten ist alles schon gespeichert
+    if (!neu) { location.replace('#/objekt/' + o.id); return; }
     const alt = daten.objekte;
-    daten.objekte = neu ? [...alt, n] : alt.map(x => x.id === n.id ? n : x);
+    daten.objekte = [...alt, n];
     delete daten.entwuerfe[schluessel];
     if (!speichern()) { daten.objekte = alt; return; }
     vorlage = null; melden('Gespeichert'); location.replace('#/objekt/' + n.id);
   };
+  if (!neu) {
+    form.querySelector('#zurueck').onclick = () => {
+      const alt = daten.objekte; daten.objekte = alt.map(x => x.id === vorher.id ? vorher : x);
+      if (!speichern()) { daten.objekte = alt; return; }
+      formular(vorher, false); scrollTo(0, 0); melden('Alles wieder wie vorher');
+    };
+    // Falsches gleich beim Verlassen des Feldes zeigen, denn es wird nicht gespeichert
+    form.addEventListener('focusout', e => { const i = e.target; if (i.name === 'name') fehler(i, i.value.trim() ? '' : 'Bitte einen Namen eingeben'); });
+    // Angefangenes aus der Zeit vor dem automatischen Speichern übernehmen
+    if (entwurf && sofort()) { delete daten.entwuerfe[schluessel]; speichern(); }
+  }
   form.querySelector('.weg')?.addEventListener('click', async () => {
     if (!await fragen(`„${o.name}“ löschen? Das lässt sich nicht rückgängig machen.`, 'Löschen')) return;
     const alt = daten.objekte; daten.objekte = alt.filter(x => x.id !== o.id); delete daten.entwuerfe[schluessel];
