@@ -232,3 +232,4 @@ html .tage button.teil { background: color-mix(in srgb, var(--belegt) 30%, var(-
 .empfohlen p.vorschlag { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 .75rem; font-weight: 700; color: var(--text); font-size: 1rem; } .empfohlen p.vorschlag b { font-size: 1.375rem; color: var(--gut); }
 .empfohlen .knopf { width: 100%; margin: 0; } .empfohlen details p + p { margin-top: .5rem; }
 .jede { background: var(--grund); border-radius: .875rem; padding: .75rem 1rem; margin: 0 0 1.125rem; } .bloecke .jede > summary { font-size: 1rem; margin: 0; } .jede[hidden] { display: none; } .jede h3 { font-size: 1rem; margin: 1rem 0 .5rem; } .jede .hinweis { margin: .4rem 0 0; } .jede .hinweis:empty { display: none; } .eingabe.summe { background: var(--grund); }
+.schritte { margin: 0 0 1rem; padding-left: 1.4rem; display: grid; gap: .5rem; }

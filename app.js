@@ -798,48 +798,122 @@ function leserLaden() {
   });
   return leserSkript;
 }
+// quelle: Bild oder Video, b × h: seine Größe
+function vorbereiten(quelle, b, h, breite) {
+  // Kleine Schrift vergrößern, riesige Bilder begrenzen (Grenze für Zeichenflächen auf dem iPhone)
+  const f = Math.min(breite ? breite / b : b < 1000 ? 2 : b > 1800 ? 1800 / b : 1, Math.sqrt(12e6 / (b * h)));
+  const c = document.createElement('canvas'); c.width = Math.round(b * f); c.height = Math.round(h * f);
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(quelle, 0, 0, c.width, c.height);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data; let summe = 0;
+  for (let i = 0; i < p.length; i += 4) { p[i] = p[i + 1] = p[i + 2] = p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11; summe += p[i]; }
+  // Dunkle Screenshots umkehren: dunkle Schrift auf hell liest sich besser
+  if (summe / (p.length / 4) < 115) for (let i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = 255 - p[i];
+  x.putImageData(d, 0, 0);
+  return c;
+}
 async function bildVorbereiten(datei, breite) {
   const url = URL.createObjectURL(datei);
-  try {
-    const bild = new Image(); bild.src = url; await bild.decode();
-    const b = bild.naturalWidth, h = bild.naturalHeight;
-    // Kleine Schrift vergrößern, riesige Bilder begrenzen (Grenze für Zeichenflächen auf dem iPhone)
-    const f = Math.min(breite ? breite / b : b < 1000 ? 2 : b > 1800 ? 1800 / b : 1, Math.sqrt(12e6 / (b * h)));
-    const c = document.createElement('canvas'); c.width = Math.round(b * f); c.height = Math.round(h * f);
-    const x = c.getContext('2d', { willReadFrequently: true });
-    x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bild, 0, 0, c.width, c.height);
-    const d = x.getImageData(0, 0, c.width, c.height), p = d.data; let summe = 0;
-    for (let i = 0; i < p.length; i += 4) { p[i] = p[i + 1] = p[i + 2] = p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11; summe += p[i]; }
-    // Dunkle Screenshots umkehren: dunkle Schrift auf hell liest sich besser
-    if (summe / (p.length / 4) < 115) for (let i = 0; i < p.length; i += 4) p[i] = p[i + 1] = p[i + 2] = 255 - p[i];
-    x.putImageData(d, 0, 0);
-    return c;
-  } finally { URL.revokeObjectURL(url); }
+  try { const bild = new Image(); bild.src = url; await bild.decode(); return vorbereiten(bild, bild.naturalWidth, bild.naturalHeight, breite); }
+  finally { URL.revokeObjectURL(url); }
 }
+const istVideo = d => /^video\//.test(d.type) || /\.(?:mp4|mov|m4v)$/i.test(d.name);
+// Video vom Durchscrollen: gibt immer dann ein Bild, wenn genug Neues zu sehen ist. Höchstens 3 Minuten und 40 Bilder
+async function* ausVideo(datei) {
+  const url = URL.createObjectURL(datei), v = document.createElement('video');
+  const warten = (was, ms) => new Promise((ok, nein) => { const u = setTimeout(() => nein(Error(was)), ms); v.addEventListener(was, () => { clearTimeout(u); ok(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(u); nein(Error('video')); }, { once: true }); });
+  try {
+    v.muted = v.playsInline = true; v.preload = 'auto'; const da = warten('loadeddata', 20000); v.src = url; v.load();
+    // Das iPhone zeigt erst nach dem Abspielen ein Bild
+    v.play().then(() => v.pause()).catch(() => {});
+    await da; v.pause();
+    const zu = async t => { const w = warten('seeked', 8000); v.currentTime = t; await w; if (v.requestVideoFrameCallback) await Promise.race([new Promise(r => v.requestVideoFrameCallback(r)), new Promise(r => setTimeout(r, 80))]); };
+    if (!Number.isFinite(v.duration)) await zu(1e6);
+    const dauer = Math.min(Number.isFinite(v.duration) ? v.duration : v.currentTime, 180), S = 16, H = 240, RAND = 30, klein = document.createElement('canvas'); klein.width = S; klein.height = H;
+    const kx = klein.getContext('2d', { willReadFrequently: true });
+    const muster = () => { kx.drawImage(v, 0, 0, S, H); const d = kx.getImageData(0, 0, S, H).data, m = new Float32Array(S * H); for (let i = 0; i < m.length; i++) m[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; return m; };
+    // Wie viele Zeilen ist b gegenüber a verschoben? Kopf- und Fußleiste zählen nicht mit
+    const verschoben = (a, b) => {
+      let best = { s: 0, d: 1e9 };
+      for (let s = -140; s <= 140; s++) {
+        let d = 0, n = 0;
+        for (let y = Math.max(RAND, RAND - s); y < Math.min(H - RAND, H - RAND - s); y++) for (let x = 0; x < S; x++) { d += Math.abs(a[(y + s) * S + x] - b[y * S + x]); n++; }
+        if (d / n < best.d - .01) best = { s, d: d / n };
+      }
+      return best;
+    };
+    let alt = null, vorig = null, t = 0, schritt = .35, letzte = 0, n = 0;
+    while (n < 40) {
+      const ende = t >= dauer - .05; await zu(Math.min(t, Math.max(0, dauer - .05)));
+      const m = muster(), u = alt && verschoben(alt, m), fremd = u && u.d > 12;
+      // Sehr schnell gescrollt: kleinere Schritte, damit nichts übersprungen wird
+      if (fremd && schritt > .1) { schritt /= 2; t = letzte + schritt; continue; }
+      // Seite wechselt oder ein Menü fährt weg: warten, bis das Bild wieder ruhig ist
+      if (fremd && !ende && (!vorig || verschoben(vorig, m).d > 6)) { vorig = m; letzte = t; t = Math.min(dauer, t + schritt); continue; }
+      vorig = m;
+      if (!alt || fremd || Math.abs(u.s) > H * .3 || ende && Math.abs(u.s) > 4) { alt = m; n++; schritt = .35; yield { v, b: v.videoWidth, h: v.videoHeight, anteil: Math.min(1, t / dauer) }; }
+      if (ende) break;
+      letzte = t; t = Math.min(dauer, t + schritt);
+    }
+  } finally { v.pause(); v.removeAttribute('src'); v.load(); URL.revokeObjectURL(url); }
+}
+// Je Datei { fund, lagen, mini } oder null. lagen = erkannte Zeilen je Bildschirm, zum Zusammensetzen
 async function bilderLesen(dateien, stand) {
   await leserLaden();
   const pfad = d => new URL('ocr/' + d, document.baseURI).href;
-  let nr = 0;
+  let nr = 0, video = null;
   const leser = await Tesseract.createWorker('deu', 1, {
     workerPath: pfad('worker.min.js'), corePath: pfad('tesseract-core-simd-lstm.wasm.js'), langPath: pfad('').replace(/\/$/, ''), workerBlobURL: false, cacheMethod: 'none',
-    logger: m => { if (m.status === 'recognizing text') stand(nr, m.progress); },
+    logger: m => { if (m.status === 'recognizing text' && video == null) stand(nr, m.progress); },
   });
   const aus = [];
   try {
     await leser.setParameters({ tessedit_pageseg_mode: '11', preserve_interword_spaces: '1' });
+    const lies = async c => {
+      const { data } = await leser.recognize(c, {}, { blocks: true, text: false }), lage = { hoehe: c.height, breite: c.width };
+      lage.zeilen = (data.blocks || []).flatMap(b => b.paragraphs).flatMap(p => p.lines).map(l => ({ worte: l.words.filter(w => w.confidence > 20).map(w => ({ t: w.text, c: w.confidence, ...w.bbox })) }));
+      // „710 €“ wird manchmal zu „MNO€“, weil 7 und 1 sich fast berühren: solche Stellen breiter gezogen noch einmal lesen.
+      // Übernommen wird nur, was in zwei Größen gleich herauskommt
+      const unklar = [];
+      for (const { worte } of lage.zeilen) worte.forEach((w, i) => {
+        if (/^[^\s€]{2,8}€$/.test(w.t) && /[a-zäöü|]/i.test(w.t) && w.c < 75) unklar.push(w);
+        else if (w.t === '€' && worte[i - 1]?.c < 60 && /^[^\s€]{2,8}$/.test(worte[i - 1].t) && /[a-zäöü|]/i.test(worte[i - 1].t)) unklar.push(worte[i - 1]);
+      });
+      if (unklar.length) {
+        await leser.setParameters({ tessedit_pageseg_mode: '7' });
+        for (const w of unklar.slice(0, 6)) {
+          const r = 8, b = w.x1 - w.x0 + 2 * r, h = w.y1 - w.y0 + 2 * r, funde = [];
+          for (const f of [2, 3]) {
+            const k = document.createElement('canvas'), x = k.getContext('2d');
+            k.width = b * f * 1.25 + 40; k.height = h * f + 40; x.fillStyle = '#fff'; x.fillRect(0, 0, k.width, k.height); x.drawImage(c, w.x0 - r, w.y0 - r, b, h, 20, 20, b * f * 1.25, h * f);
+            funde.push((await leser.recognize(k)).data.text.replace(/\s/g, '').replace(/€$/, ''));
+          }
+          if (funde[0] === funde[1] && /^(?:[1-9]\d{1,3}|[1-9]\d{0,2}(?:\.\d{3})+)(?:,\d\d)?$/.test(funde[0])) { w.t = funde[0] + (/€$/.test(w.t) ? ' €' : ''); w.c = 90; }
+        }
+        await leser.setParameters({ tessedit_pageseg_mode: '11' });
+      }
+      c.width = c.height = 0; return lage;
+    };
     for (nr = 0; nr < dateien.length; nr++) {
       stand(nr, 0);
       try {
-        const lies = async breite => {
-          const { data } = await leser.recognize(await bildVorbereiten(dateien[nr], breite), {}, { blocks: true, text: false });
-          return Auslesen.auslesen(
-            (data.blocks || []).flatMap(b => b.paragraphs).flatMap(p => p.lines).map(l => ({ worte: l.words.filter(w => w.confidence > 20).map(w => ({ t: w.text, ...w.bbox })) })));
-        };
-        let fund = await lies();
+        if (istVideo(dateien[nr])) {
+          const lagen = []; let mini = null, preis = null; video = 0;
+          for await (const { v, b, h, anteil } of ausVideo(dateien[nr])) {
+            stand(nr, anteil); const lage = await lies(vorbereiten(v, b, h)); lagen.push(lage);
+            // Vorschau: das erste Bild mit Kaufpreis, am Anfang ist die Anzeige oft noch nicht zu sehen
+            const p = preis ? null : Auslesen.auslesen(lage.zeilen).kaufpreis; if (p || !mini) mini = miniaturAus(v, b, h); preis ??= p || null;
+          }
+          video = null; if (!lagen.length) throw Error('leer');
+          const fund = Auslesen.auslesen(Auslesen.zusammen(lagen));
+          aus.push({ fund: { ...fund, ...(preis ? { kaufpreis: preis } : {}) }, lagen, mini });
+          continue;
+        }
+        const lage = await lies(await bildVorbereiten(dateien[nr])); let fund = Auslesen.auslesen(lage.zeilen);
         // Preis nicht gefunden, vielleicht zu klein geschrieben: noch einmal größer lesen
-        if (!fund.kaufpreis) fund = { ...await lies(2400), ...fund };
-        aus.push(fund);
-      } catch { aus.push(null); }
+        if (!fund.kaufpreis) fund = { ...Auslesen.auslesen((await lies(await bildVorbereiten(dateien[nr], 2400))).zeilen), ...fund };
+        aus.push({ fund, lagen: [lage] });
+      } catch { video = null; aus.push(null); }
     }
   } finally { leser.terminate(); }
   return aus;
@@ -975,15 +1049,16 @@ function nachricht(e, k) {
 
 /* ---------- Kaufrechner ---------- */
 // Kleine Vorschau zum Speichern, das große Bild wird nicht aufgehoben
+function miniaturAus(quelle, b, h) {
+  const c = document.createElement('canvas'); c.width = 216; c.height = 312;
+  const f = Math.max(216 / b, 312 / h), x = c.getContext('2d');
+  x.fillStyle = '#fff'; x.fillRect(0, 0, 216, 312); x.drawImage(quelle, (216 - b * f) / 2, 0, b * f, h * f);
+  return c.toDataURL('image/jpeg', .6);
+}
 async function miniatur(datei) {
   const url = URL.createObjectURL(datei);
-  try {
-    const b = new Image(); b.src = url; await b.decode();
-    const c = document.createElement('canvas'); c.width = 216; c.height = 312;
-    const f = Math.max(216 / b.naturalWidth, 312 / b.naturalHeight), x = c.getContext('2d');
-    x.fillStyle = '#fff'; x.fillRect(0, 0, 216, 312); x.drawImage(b, (216 - b.naturalWidth * f) / 2, 0, b.naturalWidth * f, b.naturalHeight * f);
-    return c.toDataURL('image/jpeg', .6);
-  } catch { return null; } finally { URL.revokeObjectURL(url); }
+  try { const b = new Image(); b.src = url; await b.decode(); return miniaturAus(b, b.naturalWidth, b.naturalHeight); }
+  catch { return null; } finally { URL.revokeObjectURL(url); }
 }
 function rechner() {
   const r = { notar: '2', makler: '0', tilgung: '2', bindung: 'O', ...daten.rechner };
@@ -992,8 +1067,8 @@ function rechner() {
   const f = (k, l, e, h) => feld(k, l, e, r[k] ?? '', h);
   seite.className = 'mit-ergebnis';
   seite.innerHTML = `<div class="titel"><h1>Lohnt sich der Kauf?</h1></div>${reiter('rechner')}
-    <form novalidate class="bloecke"><section><h2>Anzeige als Screenshot</h2><p class="hinweis" style="margin:-.5rem 0 1rem">Die App liest Preis, Miete und mehr aus dem Bild und trägt es ein. Du kannst auch mehrere Bilder auswählen.</p>
-      <div id="bilder" class="bilder"></div><label class="knopf voll" id="bildknopf" tabindex="0"><span>Screenshots hinzufügen</span><input type="file" id="bild" accept="image/*" multiple hidden></label><div id="gelesen" role="status"></div></section>
+    <form novalidate class="bloecke"><section><h2>Anzeige einlesen</h2><p class="hinweis" style="margin:-.5rem 0 1rem">Die App liest Preis, Miete und mehr aus Screenshots oder einem Video und trägt es ein.</p>
+      <div id="bilder" class="bilder"></div><label class="knopf voll" id="bildknopf" tabindex="0"><span>Screenshots oder Video</span><input type="file" id="bild" accept="image/*,video/*" multiple hidden></label><details class="welche" id="soVideo"><summary>Passt nicht alles auf ein Bild?</summary><p class="hinweis">Mach ein Video vom Bildschirm:</p><ol class="schritte"><li>Öffne die Anzeige, ganz oben.</li><li>Wisch vom Bildschirmrand oben rechts nach unten und tipp auf den runden Aufnahme-Knopf.</li><li>Scroll langsam bis zum Ende der Anzeige.</li><li>Tipp oben auf das rote Zeichen und beende die Aufnahme.</li><li>Tipp hier auf „Screenshots oder Video“ und wähl das Video aus.</li></ol><p class="hinweis">Kein Aufnahme-Knopf da? Tipp im selben Menü oben links auf das Plus, dann auf „Steuerelement hinzufügen“ und such „Bildschirmaufnahme“.</p></details><div id="gelesen" role="status"></div></section>
     <section>${textfeld('titel', 'Name der Rechnung', r.titel, 'Kann leer bleiben')}${f('kaufpreis', 'Kaufpreis', '€')}${textfeld('lage', 'Ort oder Postleitzahl', r.lage ?? [r.plz, r.ort].filter(Boolean).join(' '), 'Zum Beispiel Lahr')}
       <div class="paar zwei">${f('wohnungen', 'Wohnungen', 'Stück')}${f('flaeche', 'Wohnfläche', 'm²')}</div><details class="teil jede" id="jede" hidden><summary><span>Jede Wohnung einzeln<small></small></span></summary><div></div></details>${f('miete', 'Kaltmiete im Monat', '€', 'Bei mehreren Wohnungen: alle zusammen')}<div id="empfohlen" class="empfohlen" role="status"></div>${f('kosten', 'Kosten im Monat, die du selbst zahlst', '€', 'Zum Beispiel Verwaltung und Rücklage')}</section>
     <section><h2>Kredit</h2>${f('eigenkapital', 'Eigenkapital', '€', 'Geld, das du selbst mitbringst')}<div class="feld"><label for="bindung">Zins fest für</label><div class="eingabe"><select id="bindung" name="bindung">${Object.entries(BINDUNG).map(([k, t]) => `<option value="${k}"${k === r.bindung ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
@@ -1122,24 +1197,27 @@ function rechner() {
   // Erst wenn der Ort fertig getippt ist: „Ulm“ ist noch nicht „Ulmen“
   form.elements.lage.addEventListener('change', () => { landSetzen(); merken(); });
   form.onsubmit = e => { e.preventDefault(); document.activeElement.blur(); };
-  const bilderZeigen = () => { const vorschau = (Array.isArray(daten.rechner.bilder) ? daten.rechner.bilder : []).filter(u => /^data:image\//.test(u)); document.getElementById('bilder').innerHTML = vorschau.map(u => `<img src="${esc(u)}" alt="Hinzugefügter Screenshot">`).join(''); form.querySelector('#bildknopf span').textContent = vorschau.length ? 'Weitere Screenshots hinzufügen' : 'Screenshots hinzufügen'; };
+  const bilderZeigen = () => { const vorschau = (Array.isArray(daten.rechner.bilder) ? daten.rechner.bilder : []).filter(u => /^data:image\//.test(u)); document.getElementById('bilder').innerHTML = vorschau.map(u => `<img src="${esc(u)}" alt="Hinzugefügter Screenshot">`).join(''); form.querySelector('#bildknopf span').textContent = vorschau.length ? 'Weitere hinzufügen' : 'Screenshots oder Video'; };
   bilderZeigen(); leserLaden().catch(() => {});
   document.getElementById('bild').onchange = async ev => {
     const dateien = [...ev.target.files].slice(0, 10), knopf = document.getElementById('bildknopf'), info = document.getElementById('gelesen'); ev.target.value = '';
     if (!dateien.length || knopf.classList.contains('aus')) return;
     knopf.classList.add('aus'); knopf.querySelector('input').disabled = true;
-    info.innerHTML = '<p>Bilder werden gelesen …</p><progress max="1"></progress>';
-    let funde;
+    info.innerHTML = '<p>Wird gelesen …</p><progress max="1"></progress>';
+    let gelesen;
     try {
-      funde = await bilderLesen(dateien, (nr, p) => { info.querySelector('p').textContent = dateien.length > 1 ? `Bild ${nr + 1} von ${dateien.length} wird gelesen …` : 'Bild wird gelesen …'; info.querySelector('progress').value = (nr + p) / dateien.length; });
-    } catch { funde = null; }
-    const minis = funde ? (await Promise.all(dateien.map(miniatur))).filter(Boolean) : [];
+      gelesen = await bilderLesen(dateien, (nr, p) => { info.querySelector('p').textContent = (istVideo(dateien[nr]) ? 'Video wird gelesen, das dauert etwas. Lass die App offen …' : dateien.length > 1 ? `Bild ${nr + 1} von ${dateien.length} wird gelesen …` : 'Bild wird gelesen …'); info.querySelector('progress').value = (nr + p) / dateien.length; });
+    } catch { gelesen = null; }
+    const funde = gelesen?.map(x => x?.fund || null), minis = gelesen ? (await Promise.all(dateien.map((d, i) => istVideo(d) ? gelesen[i]?.mini : miniatur(d)))).filter(Boolean) : [];
     if (!form.isConnected) return;
     knopf.classList.remove('aus'); knopf.querySelector('input').disabled = false;
     if (!funde) { info.innerHTML = '<p class="minus">Das hat nicht geklappt. Beim allerersten Mal braucht die App dafür Internet.</p>'; return; }
     // Mehrere Bilder ergänzen sich, das erste mit einem Wert gilt
     const preis = funde.find(x => x?.kaufpreis)?.kaufpreis, andere = funde.filter(x => x?.kaufpreis && x.kaufpreis !== preis).length;
-    const fund = Object.assign({}, ...funde.filter(x => x && (!x.kaufpreis || x.kaufpreis === preis)).reverse());
+    const gleiche = gelesen.filter(x => x && (!x.fund.kaufpreis || x.fund.kaufpreis === preis));
+    let fund = Object.assign({}, ...gleiche.map(x => x.fund).reverse());
+    // Zusammengesetzt findet er auch, was über zwei Bilder verteilt ist, und zählt Wohnungen nicht doppelt
+    if (gleiche.length > 1) { const ganz = Auslesen.auslesen(Auslesen.zusammen(gleiche.flatMap(x => x.lagen))); if (ganz.einzeln) { delete fund.flaeche; delete fund.miete; delete fund.jahresmiete; } fund = { ...fund, ...ganz, ...(preis ? { kaufpreis: preis } : {}) }; }
     const el = form.elements, alt = R.zahl(el.kaufpreis.value);
     if (fund.kaufpreis && alt && alt !== fund.kaufpreis && await fragen(`Im Bild steht ein anderer Kaufpreis: ${euro(fund.kaufpreis)}. Ist das eine neue Immobilie?`, 'Ja, neue Rechnung', 'Nein, gleiche')) {
       if (!daten.rechner.gesichert) inVerlauf();
@@ -1154,6 +1232,20 @@ function rechner() {
     const drin = [], setz = (k, wert, name, zeig) => { const i = el.namedItem(k); if (i.value && i.value !== wert) return; i.value = wert; i.closest('.eingabe').classList.add('erkannt'); if (i.dataset.zahl) fehler(i, ''); drin.push(`${name} ${zeig}`); };
     if (fund.kaufpreis) setz('kaufpreis', fuerFeld(fund.kaufpreis), 'Kaufpreis', euro(fund.kaufpreis));
     if (fund.wohnungen) setz('wohnungen', String(fund.wohnungen), 'Wohnungen:', fund.wohnungen);
+    if (fund.einzeln && R.zahl(el.wohnungen.value) >= fund.einzeln.length) {
+      jedeZeigen();
+      // Hat er schon eine andere Summe eingetragen, bleibt seine stehen
+      const frei = k => { const i = el[k], s = fund.einzeln.reduce((n, x) => n + (x[k] || 0), 0); return !i.value || i.readOnly || Math.abs(R.zahl(i.value) - s) < 1 || fund.einzeln.some(x => x[k] == null); };
+      const darf = { flaeche: frei('flaeche'), miete: frei('miete') };
+      for (const x of fund.einzeln) {
+        const neu = [['ef', 'flaeche'], ['em', 'miete']].filter(([a, k]) => {
+          const i = el[a + x.nr]; if (!i || x[k] == null || !darf[k] || i.value) return false;
+          i.value = fuerFeld(x[k]); i.closest('.eingabe').classList.add('erkannt'); return true;
+        });
+        if (neu.length) drin.push(`Wohnung ${x.nr}${x.name ? ` (${x.name})` : ''}: ${neu.map(([, k]) => k === 'miete' ? euro(x.miete) + ' Kaltmiete' : zahlText(x.flaeche, x.flaeche % 1 ? 1 : 0) + '\u00a0m²').join(', ')}`);
+      }
+      jedeZeigen(); if (drin.some(t => /^Wohnung \d/.test(t))) document.getElementById('jede').open = true;
+    }
     if (fund.flaeche) setz('flaeche', fuerFeld(fund.flaeche), 'Wohnfläche', zahlText(fund.flaeche, fund.flaeche % 1 ? 1 : 0) + '\u00a0m²');
     if (fund.miete) setz('miete', fuerFeld(fund.miete), 'Kaltmiete', euro(fund.miete) + (fund.jahresmiete ? ` (${euro(fund.jahresmiete)} im Jahr geteilt durch 12)` : ''));
     if (fund.kosten) setz('kosten', fuerFeld(fund.kosten), 'Kosten', euro(fund.kosten));
@@ -1163,7 +1255,7 @@ function rechner() {
     if (fund.makler) document.getElementById('neben').open = true;
     const kaputt = funde.filter(x => !x).length;
     info.innerHTML = `${drin.length ? `<p><b>Eingetragen, bitte kurz prüfen:</b></p><ul>${drin.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p><b>Keine neuen Zahlen gefunden.</b> Am besten klappt ein Screenshot, auf dem Preis und Miete groß zu lesen sind.</p>'}
-      ${fund.hausgeld ? `<p>Hausgeld laut Anzeige: ${euro(fund.hausgeld)}. Trag bei den Kosten nur den Teil ein, den der Mieter nicht zahlt.</p>` : ''}${fund.makler && R.zahl(el.makler.value, true) !== fund.makler ? `<p>Im Bild steht Makler ${fuerFeld(fund.makler, '%')}\u00a0%. Gerechnet wird mit ${esc(el.makler.value || '0')}\u00a0%. Kommt er extra dazu, trag ihn unten bei den Kaufnebenkosten ein.</p>` : ''}${offen.length ? `<p>Steht nicht im Bild: ${offen.join(', ')}</p>` : ''}${andere ? `<p class="minus">Die Bilder zeigen verschiedene Kaufpreise. Eingetragen ist nur die Immobilie für ${euro(preis)}. Füg die andere danach einzeln hinzu.</p>` : ''}${kaputt ? `<p class="minus">${kaputt === 1 ? 'Ein Bild ließ' : kaputt + ' Bilder ließen'} sich nicht lesen.</p>` : ''}`;
+      ${fund.hausgeld ? `<p>Hausgeld laut Anzeige: ${euro(fund.hausgeld)}. Trag bei den Kosten nur den Teil ein, den der Mieter nicht zahlt.</p>` : ''}${fund.makler && R.zahl(el.makler.value, true) !== fund.makler ? `<p>Im Bild steht Makler ${fuerFeld(fund.makler, '%')}\u00a0%. Gerechnet wird mit ${esc(el.makler.value || '0')}\u00a0%. Kommt er extra dazu, trag ihn unten bei den Kaufnebenkosten ein.</p>` : ''}${offen.length ? `<p>Steht nicht im Bild: ${offen.join(', ')}</p>` : ''}${andere ? `<p class="minus">Die Bilder zeigen verschiedene Kaufpreise. Eingetragen ist nur die Immobilie für ${euro(preis)}. Füg die andere danach einzeln hinzu.</p>` : ''}${kaputt ? `<p class="minus">${kaputt === 1 ? (istVideo(dateien[gelesen.indexOf(null)]) ? 'Das Video ließ' : 'Ein Bild ließ') : kaputt + ' Dateien ließen'} sich nicht lesen.</p>` : ''}`;
     merken(drin.length > 0);
   };
   zinsNeu = () => { if (form.isConnected) { zinsStand(); rechne(); } };
