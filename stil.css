@@ -186,7 +186,7 @@ progress { width: 100%; height: .5rem; accent-color: var(--akzent); }
 .welche summary { cursor: pointer; color: var(--akzent); font-weight: 600; min-height: 2rem; } .welche .hinweis { margin: 0 0 .75rem; } .wahl.betten { grid-template-columns: repeat(auto-fill, minmax(3.25rem, 1fr)); }
 html .tage button.teil { background: color-mix(in srgb, var(--belegt) 30%, var(--karte)); color: inherit; }
 .waehlen button:disabled { opacity: .4; cursor: default; } .waehlen .ein:disabled { opacity: 1; background: var(--belegt); color: #fff; } .waehlen .dazwischen { background: color-mix(in srgb, var(--belegt) 30%, var(--karte)); }
-#blatt .schritt { margin: -.5rem 0 1rem; } #blatt .waehlen + .hinweis { margin: 1rem 0 0; } #blatt .waehlen ~ .knoepfe { margin-top: 1rem; }
+#blatt .schritt { margin: -.5rem 0 1rem; } #blatt .oder { margin: .625rem 0 1rem; } #blatt .waehlen + .hinweis { margin: 1rem 0 0; } #blatt .waehlen ~ .knoepfe { margin-top: 1rem; }
 .kalender > .knopf { background: var(--akzent); color: var(--auf-akzent); } .tagfeld { display: grid; gap: .75rem; } .tagfeld:empty { display: none; } .ertrag { flex: 1 1 100%; margin: 0; } #blatt .ertrag dd { font-size: 1.25rem; } #blatt .ertrag .gut { font-size: 1.75rem; } #blatt .ertrag ~ .knoepfe .voll { flex: 1 1 100%; } .tagfeld .tagpreis p { flex: 1 1 100%; margin: 0; } .tagfeld .tagpreis .feld { flex: 1 1 100%; } .kalender .tagfeld .knopf { flex: 1 1 9rem; }
 .kalender { --belegt: var(--ferien); } .kalender[data-kal=monteur] { --belegt: var(--monteur); }
 

@@ -445,14 +445,18 @@ function zeitraum(o, art, { nrs, zahl, von, fest, bisher, monat, preis }, fertig
   let frueh = fest && bisher.von; if (fest) for (let i = 0; i < 730 && nrs.every(nr => frei(nr, tagPlus(frueh, -1))); i++) frueh = tagPlus(frueh, -1);
   const zeichnen = wahl => {
     const letzter = ein && grenze(), knapp = ein && letzter < tagPlus(ein, 730);
+    // Bei Monteuren sind 7 Tage der Normalfall: ein Knopf statt den Auszug zu suchen
+    const woche = art === 'monteur' && ein && !fest ? tagPlus(ein, 7) : null;
     blatt.innerHTML = `<h2 id="blatt-titel" tabindex="-1">Wann ist ${K.die} ${ein ? K.aus : K.ein}?</h2>
       <p class="hinweis schritt">${ein ? `${wer ? wer + ', ' : ''}${K.ein} am ${kurzTag(ein)}<br>Der Tag ${art === 'ferien' ? 'der Abreise' : 'des Auszugs'} wird nicht berechnet.` : `${wer ? wer + (fest ? ', ' : '. ') : ''}${fest ? `${K.aus} bleibt am ${kurzTag(fest)}<br>` : ''}Tipp den ${fest ? 'neuen ' : ''}Tag an.`}</p>
+      ${woche ? `<button type="button" class="knopf voll" data-woche${woche <= letzter ? '' : ' disabled'}>7 Tage buchen</button><p class="hinweis oder">${woche <= letzter ? `Auszug wäre dann der ${kurzTag(woche)}<br>Andere Dauer? Tipp den Auszug selbst an:` : '7 Tage gehen hier nicht. Tipp den Auszug selbst an:'}</p>` : ''}
       <div class="kalender waehlen" data-kal="${art}">${tageRaster(ansicht, t => {
         const f = ein ? 0 : freie(t).length, geht = fest ? t >= frueh && t < fest : ein ? t > ein && t <= letzter : f >= zahl, dran = !!ein && t === ein, jetzt = bisher && t === (fest ? bisher.von : bisher.bis);
         return `<button type="button" data-tag="${t}"${geht ? '' : ' disabled'} class="${dran ? 'ein ' : ''}${bisher && t >= bisher.von && t < bisher.bis && !dran ? 'dazwischen ' : ''}${jetzt ? 'gewaehlt ' : ''}${t === heute() ? 'heute' : ''}" aria-label="${+t.slice(8)}. ${monatsname(t)}${dran ? ', ' + K.ein : jetzt ? `, bisher ${fest ? K.ein : K.aus}` : geht ? '' : ', nicht möglich'}">${+t.slice(8)}<small>${!ein && !fest && f < nrs.length ? f ? f + ' frei' : 'belegt' : ''}</small></button>`;
       })}</div>
       ${knapp ? `<p class="hinweis">Spätestens am ${kurzTag(letzter)}, danach ist ${mehr ? 'nicht mehr genug frei' : 'schon belegt'}.</p>` : ''}
       <div class="knoepfe">${ein && !bisher ? `<button type="button" class="knopf still" data-zurueck>${K.ein} ändern</button>` : ''}<button type="button" class="knopf still" data-zu>Abbrechen</button></div>`;
+    blatt.querySelector('[data-woche]')?.addEventListener('click', () => pruefSchritt(woche));
     blatt.querySelector('.kalender').onclick = e => {
       const b = e.target.closest('button'); if (!b || b.disabled) return;
       if (b.dataset.weiter) { ansicht = monatPlus(ansicht, +b.dataset.weiter); return zeichnen(`[data-weiter="${b.dataset.weiter}"]`); }
