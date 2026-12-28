@@ -32,6 +32,29 @@
   };
   const ANDERE = /gesamt|nebenkosten|warmmiete|eigenkapital|grunderwerb|notar|grundbuch|darlehen|monatsrate|monatliche rate|kaution|wohnfl|grundst|nutzfl|zimmer|hausgeld|wohngeld|kaufpreis|kaltmiete|mieteinnahm|provision|courtage|rendite|preis\s*(?:\/|pro)/i;
 
+  // Wie viele Wohnungen hat das Haus? „4 Wohneinheiten“, „Dreifamilienhaus“, „Wohnungen: 6“ oder die Zahl über oder unter dem Wort
+  const WORTE = ['zwei', 'drei', 'vier', 'fünf', 'sechs', 'sieben', 'acht', 'neun', 'zehn', 'elf', 'zwölf'];
+  function wohnungen(Z, text) {
+    // Eine einzelne Wohnung in einer großen Anlage zählt nicht
+    if (/eigentumswohnung|etagenwohnung|hausgeld|wohngeld/i.test(text) && !/familienhaus|parteienhaus/i.test(text)) return null;
+    const zahl = x => { const i = WORTE.indexOf(x.toLowerCase()); return i < 0 ? Number(x) : i + 2; }, gut = n => n >= 2 && n <= 99;
+    const Z1 = `(?<![\\d.,/a-zäöüß])(\\d{1,2}|${WORTE.join('|')})`, alle = (muster, art) => [...text.matchAll(new RegExp(muster, art || 'gi'))].map(m => zahl(m[1])).filter(gut);
+    const HINTER = '[ \\t]*(?::|\\(\\w+\\)|=)?[ \\t]*(\\d{1,2})(?![\\d.,]*\\s*(?:\\d|m²|m2|qm|€|%|zimmer|-?zi))';
+    for (const muster of [`${Z1}\\s*-?\\s*(?:wohneinheiten|wohn-?\\s?einheiten|we(?![a-zäöüß]))`, `(?:wohneinheiten|anzahl\\s+(?:der\\s+)?wohnungen)${HINTER}`]) { const l = alle(muster); if (l.length) return l[0]; }
+    for (const z of Z) for (const m of z.text.matchAll(/wohneinheiten|(?<![\wäöüß])wohnungen(?![\wäöüß])/gi)) {
+      // Zahl steht allein über oder unter dem Wort, in derselben Spalte
+      const k = z.kasten(m.index, m.index + m[0].length), h = Math.max(8, k.y1 - k.y0);
+      for (const y of Z) for (const x of y.text.matchAll(/(?<!\S)\d{1,2}(?!\S)/g)) {
+        if (y === z || /^\s*(?:m²|m2|qm|€|%|zimmer|zi)/i.test(y.text.slice(x.index + x[0].length))) continue;
+        const b = y.kasten(x.index, x.index + x[0].length), luecke = b.y0 >= k.y1 - 2 ? b.y0 - k.y1 : k.y0 - b.y1;
+        if (gut(+x[0]) && luecke <= h * 2 && luecke > -h * .5 && (Math.min(b.x1, k.x1) > Math.max(b.x0, k.x0) || Math.abs(b.x0 - k.x0) < h * 1.5)) return +x[0];
+      }
+    }
+    const haus = alle(`${Z1}\\s*-?\\s*(?:familien-?\\s?(?:wohn)?haus|parteien-?\\s?(?:wohn)?haus)`); if (haus.length) return haus[0];
+    const l = [...alle(`${Z1}\\s+(?:vermietete\\s+|miet)?wohnungen(?![\\wäöüß])`), ...alle(`(?<![\\wäöüß])wohnungen${HINTER}`)];
+    return l.length ? Math.max(...l) : null;
+  }
+
   function auslesen(zeilen) {
     const Z = zeilen.filter(z => z.worte.length).map(z => zeile(z.worte)), aus = {}, text = Z.map(z => z.text).join('\n');
     const betraege = [], marken = [];
@@ -102,6 +125,7 @@
     if (/provisionsfrei|courtagefrei|(?:keine|ohne)\s+(?:käufer|makler)?-?(?:provision|courtage)/i.test(text)) aus.makler = 0;
     else { const p = suche(FELDER.makler); if (p) aus.makler = p.wert; }
 
+    const w = wohnungen(Z, text); if (w) aus.wohnungen = w;
     const ort = text.match(/(?<![\d.,])(\d{5})[ ,]+([A-ZÄÖÜ][a-zäöüß]+(?:[- ](?:am|an|der|im|in|bei|[A-ZÄÖÜ][a-zäöüß]+))*)/);
     if (ort) { aus.plz = ort[1]; aus.ort = ort[2].replace(/\s+(?:am|an|der|im|in|bei)$/, ''); }
     const laender = ['Baden-Württemberg', 'Bayern', 'Berlin', 'Brandenburg', 'Bremen', 'Hamburg', 'Hessen', 'Mecklenburg-Vorpommern', 'Niedersachsen', 'Nordrhein-Westfalen', 'Rheinland-Pfalz', 'Saarland', 'Sachsen-Anhalt', 'Schleswig-Holstein', 'Thüringen', 'Sachsen'];

@@ -213,3 +213,16 @@ html .tage button.teil { background: color-mix(in srgb, var(--belegt) 30%, var(-
 .pfeil { width: 2.25rem; height: 2.25rem; border-radius: .625rem; display: grid; place-items: center; font-style: normal; font-weight: 800; color: #fff; background: var(--monteur); } .pfeil.rein { background: var(--akzent); color: var(--auf-akzent); }
 .heutekarte .weiter { color: var(--leise); padding-top: .75rem; border-top: 1px solid var(--linie); } .heutekarte .weiter b { color: var(--text); }
 .kalender .monat { scroll-margin-top: calc(1rem + env(safe-area-inset-top)); }
+
+/* Formular zum Aufklappen, eine Zeile je Wohnung */
+.feld[hidden], details[hidden] { display: none; }
+.teil > summary { gap: .75rem; min-height: 2.75rem; } .teil > summary small { display: block; margin-top: .15rem; font-size: .9375rem; font-weight: 400; color: var(--leise); overflow-wrap: anywhere; } .teil > summary small.minus { color: var(--minus); font-weight: 600; }
+.teil[open] > summary { margin-bottom: 1rem; } .teil > .feld:last-child, .teil > .paar:last-child > .feld { margin-bottom: 0; } .teil { scroll-margin-top: calc(1rem + env(safe-area-inset-top)); }
+.teil > .paar.zwei { margin-bottom: 1rem; }
+.platz, .spalten { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: .5rem; } .platz { margin-bottom: .5rem; } .platz .feld { margin: 0; } .spalten { font-weight: 600; margin-bottom: .35rem; }
+.platz label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } .platz .feld { position: relative; }
+.einzeln > .hinweis { margin: .5rem 0 1rem; } #mietsumme { font-weight: 700; color: var(--text); margin: 0 0 1.25rem; } #mietsumme:empty { display: none; }
+.bloecke .welche summary { font-size: 1rem; color: var(--akzent); margin: 0; min-height: 2.75rem; } .welche[open] summary { margin-bottom: .75rem; }
+.textlink { color: var(--akzent); font-weight: 600; display: inline-block; padding: .5rem 0; }
+.wahl button { overflow-wrap: anywhere; }
+.bloecke > section > .paar.zwei:not(:last-child) { margin-bottom: 1.125rem; }

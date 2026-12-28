@@ -51,6 +51,15 @@
     return o;
   }
 
+  // Feste Miete: Hat jede Wohnung ihre eigene, zählt die Summe, sonst die Miete für alle zusammen
+  function festeMiete(o) {
+    const n = Math.floor(o.wohnungen || 0), p = o.wohnungenPreise || {};
+    if (n < 2) return o.miete ?? null;
+    let summe = 0;
+    for (let i = 1; i <= n; i++) { if (p[i] == null) return o.miete ?? null; summe += p[i]; }
+    return summe;
+  }
+
   // Vermietung pro Nacht oder Tag: Summe der Preise × belegte Tage. 0 = gibt es nicht, null = Angaben fehlen
   function kurzzeit(o, art) {
     const n = o[art], tage = o[art + 'Tage'], alle = o[art + 'Preis'];
@@ -83,10 +92,12 @@
   // Ein Objekt, Stand heute. In `fehlt` steht, was für ein ehrliches Ergebnis noch nötig ist.
   function objekt(o, heute) {
     const kalender = belegt(o, heute.slice(0, 7)), ferien = kalender ? kalender.summe : kurzzeit(o, 'ferien'), kalenderM = belegt(o, heute.slice(0, 7), 0, 'monteur'), monteur = kalenderM ? kalenderM.summe : kurzzeit(o, 'monteur');
-    const miete = (o.miete || 0) + (ferien || 0) + (monteur || 0), kosten = o.kosten || 0, fehlt = [];
-    if (o.miete == null && (o.wohnungen > 0 || ferien === 0 && monteur === 0 && !(o.eigen > 0))) fehlt.push(o.wohnungen > 0 ? 'Miete' : 'Einnahmen');
+    const fest = festeMiete(o), park = o.parkBelegt > 0 ? o.parkPreis == null ? null : o.parkBelegt * o.parkPreis : 0;
+    const miete = (fest || 0) + (ferien || 0) + (monteur || 0) + (park || 0), kosten = o.kosten || 0, fehlt = [];
+    if (fest == null && (o.wohnungen > 0 || ferien === 0 && monteur === 0 && park === 0 && !(o.eigen > 0))) fehlt.push(o.wohnungen > 0 ? 'Miete' : 'Einnahmen');
     if (ferien == null) fehlt.push('Ferienwohnungen');
     if (monteur == null) fehlt.push('Monteurbetten');
+    if (park == null) fehlt.push('Preis der Parkplätze');
     let rate = o.rate || 0, schuld = o.restschuld;
     if (schuld == null) schuld = null;
     const einnahmenFehlen = fehlt.length > 0;
@@ -97,7 +108,7 @@
     const zinsen = rate === 0 ? 0 : schuld != null && zinsBekannt ? Math.min(rate, schuld * o.zins / 1200) : o.tilgung != null ? Math.max(0, rate - o.tilgung) : null;
     const wert = o.wert ?? o.kaufpreis ?? null;
     return {
-      miete, ferien, monteur, kalender, kalenderM, ausKalender: !!(kalender || kalenderM), einnahmenFehlen, fehlt, kosten, rate, schuld, wert, zinsen,
+      miete, ferien, monteur, park, kalender, kalenderM, ausKalender: !!(kalender || kalenderM), einnahmenFehlen, fehlt, kosten, rate, schuld, wert, zinsen,
       tilgung: zinsen == null ? null : rate - zinsen,
       uebrig: miete - kosten - rate,
       vermoegen: wert == null || schuld == null ? null : wert - schuld,
@@ -155,6 +166,6 @@
     return aus;
   }
 
-  const api = { ezb, zahl, monate, restNach, laufzeit, preis, belegt, objekt, kauf, preisFuer, wertNachRendite, RENDITE, STEUER , alsBetten, nurMiete};
+  const api = { ezb, zahl, monate, restNach, laufzeit, preis, belegt, objekt, kauf, preisFuer, wertNachRendite, RENDITE, STEUER, alsBetten, nurMiete, festeMiete};
   if (typeof module !== 'undefined') module.exports = api; else root.Rechnen = api;
 })(this);

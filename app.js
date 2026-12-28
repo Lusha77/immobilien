@@ -33,15 +33,23 @@ if (!ladefehler && !daten.betten) {
     daten = neu;
   } catch { /* Speicher voll: alles bleibt, wie es war */ }
 }
+// Einmalig (28.12.2026): Makler steht jetzt auf 0 %. Eine offene Rechnung mit dem alten Startwert zieht mit, der Verlauf bleibt
+function maklerNull(d) {
+  if (d.maklerNull) return d;
+  const r = d.rechner;
+  return { ...d, maklerNull: true, rechner: r.makler === '3,57' && !r.gesichert ? { ...r, makler: '0' } : r };
+}
+if (!ladefehler) daten = maklerNull(daten);
 function pruefen(d) {
   if (!d || !Array.isArray(d.objekte) || d.objekte.some(o => !o || typeof o.name !== 'string')) throw Error('Format');
-  const zahlen = ['kaufpreis', 'wert', 'miete', 'kosten', 'rate', 'zins', 'restschuld', 'wohnungen', 'ferien', 'ferienPreis', 'ferienTage', 'monteur', 'monteurPreis', 'monteurTage', 'eigen'];
+  const zahlen = ['kaufpreis', 'wert', 'miete', 'kosten', 'rate', 'zins', 'restschuld', 'wohnungen', 'ferien', 'ferienPreis', 'ferienTage', 'monteur', 'monteurPreis', 'monteurTage', 'eigen', 'parkBelegt', 'parkFrei', 'parkPreis'];
   return {
     name: typeof d.name === 'string' ? d.name.slice(0, 40) : '',
     ...Object.fromEntries(['erinnern', 'gesichertAm'].filter(k => /^\d{4}-\d\d-\d\d$/.test(d[k])).map(k => [k, d[k]])),
     ...(typeof d.gesichert === 'string' ? { gesichert: d.gesichert } : {}),
     ...(typeof d.unterschrift === 'string' ? { unterschrift: d.unterschrift.slice(0, 80) } : {}),
     ...(d.betten === true ? { betten: true } : {}),
+    ...(d.maklerNull === true ? { maklerNull: true } : {}),
     rechner: d.rechner && typeof d.rechner === 'object' ? d.rechner : {},
     entwuerfe: d.entwuerfe && typeof d.entwuerfe === 'object' && !Array.isArray(d.entwuerfe) ? d.entwuerfe : {},
     verlauf: (Array.isArray(d.verlauf) ? d.verlauf : []).filter(v => v && v.id && v.eingaben && typeof v.eingaben === 'object')
@@ -51,8 +59,13 @@ function pruefen(d) {
       for (const z of zahlen) n[z] = Number.isFinite(o[z]) ? o[z] : null;
       // Nur wenn sie sich nicht aus Rate, Restschuld und Zins ergibt
       if (Number.isFinite(o.tilgung) && o.tilgung >= 0) n.tilgung = o.tilgung;
-      for (const a of ['ferienPreise', 'monteurPreise']) {
+      for (const a of ['ferienPreise', 'monteurPreise', 'wohnungenPreise']) {
         const gut = Object.entries(o[a] && typeof o[a] === 'object' ? o[a] : {}).filter(([nr, p]) => /^[1-9]\d*$/.test(nr) && Number.isFinite(p) && p >= 0);
+        if (gut.length) n[a] = Object.fromEntries(gut);
+      }
+      // Eigene Namen der Wohnungen: Nummer → Name
+      for (const a of ['wohnungenTitel', 'ferienTitel']) {
+        const gut = Object.entries(o[a] && typeof o[a] === 'object' ? o[a] : {}).filter(([nr, w]) => /^[1-9]\d*$/.test(nr) && typeof w === 'string' && w.trim()).map(([nr, w]) => [nr, w.trim().slice(0, 40)]);
         if (gut.length) n[a] = Object.fromEntries(gut);
       }
       for (const a of ['kalender', 'monteurKalender', 'ferienStart', 'monteurStart']) {
@@ -163,7 +176,7 @@ function heuteKarte() {
   }
   return `<section class="karte heutekarte"><div class="kopfzeile"><h2>Heute</h2><span>${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}</span></div>
     ${kacheln ? `<div class="kacheln">${[[zahl(bewegt, kacheln, true), KAL[kacheln].ein], [zahl(bewegt, kacheln, false), KAL[kacheln].aus], [platz(kacheln).frei, 'frei']].map(([n, w]) => `<div><b>${n}</b>${kacheln === 'monteur' ? n === 1 ? 'Bett' : 'Betten' : n === 1 ? 'Wohnung' : 'Wohnungen'}<br>${w}</div>`).join('')}</div>` : '<p>Heute zieht niemand ein oder aus.</p>'}
-    ${bewegt.length ? `<ul>${bewegt.map(({ o, art, g, rein }, i) => { const was = art === 'monteur' ? stueck(g.nrs.length, 'Bett', 'Betten') : o.ferien >= 2 ? `Wohnung ${g.nrs[0]}` : 'Ferienwohnung', W = rein ? KAL[art].ein : KAL[art].aus; return `<li><a href="#/objekt/${encodeURIComponent(o.id)}" data-bewegt="${i}"><i class="pfeil ${rein ? 'rein' : 'raus'}" aria-hidden="true">${rein ? '→' : '←'}</i><span><strong>${g.name ? esc(g.name) : was}</strong><small>${W}${g.name ? ', ' + was : ''}, ${rein ? 'bis ' + kurzTag(g.bis) : 'seit ' + kurzTag(g.von)}<br>${esc(o.name)}</small></span><b>${euro(ertrag(g.nrs, g.von, g.bis, (nr, x) => preisAm(o, art, nr, x)).summe)}</b></a></li>`; }).join('')}</ul>` : ''}
+    ${bewegt.length ? `<ul>${bewegt.map(({ o, art, g, rein }, i) => { const was = art === 'monteur' ? stueck(g.nrs.length, 'Bett', 'Betten') : o.ferien >= 2 ? esc(platzName(o, art, g.nrs[0])) : 'Ferienwohnung', W = rein ? KAL[art].ein : KAL[art].aus; return `<li><a href="#/objekt/${encodeURIComponent(o.id)}" data-bewegt="${i}"><i class="pfeil ${rein ? 'rein' : 'raus'}" aria-hidden="true">${rein ? '→' : '←'}</i><span><strong>${g.name ? esc(g.name) : was}</strong><small>${W}${g.name ? ', ' + was : ''}, ${rein ? 'bis ' + kurzTag(g.bis) : 'seit ' + kurzTag(g.von)}<br>${esc(o.name)}</small></span><b>${euro(ertrag(g.nrs, g.von, g.bis, (nr, x) => preisAm(o, art, nr, x)).summe)}</b></a></li>`; }).join('')}</ul>` : ''}
     ${[freiText, naechste].filter(Boolean).map(x => `<p class="weiter">${x}</p>`).join('')}</section>`;
 }
 
@@ -240,7 +253,7 @@ async function laden(e) {
   const datei = e.target.files[0]; e.target.value = '';
   if (!datei) return;
   let neu;
-  try { neu = betten(pruefen(JSON.parse(await datei.text()))); } catch { melden('Das ist keine gültige Sicherung'); return; }
+  try { neu = maklerNull(betten(pruefen(JSON.parse(await datei.text())))); } catch { melden('Das ist keine gültige Sicherung'); return; }
   if ((daten.objekte.length || ladefehler) && !await fragen(`Die Sicherung enthält ${neu.objekte.length} ${neu.objekte.length === 1 ? 'Objekt' : 'Objekte'}. Sie ersetzt alles, was jetzt in der App steht.`, 'Ersetzen')) return;
   const alt = daten, altFehler = ladefehler;
   daten = neu; ladefehler = false; daten.erinnern = inTagen(7); daten.gesichert = inhalt();
@@ -261,13 +274,15 @@ function objektSeite(o) {
 function objektHtml(o) {
   const w = R.objekt(o, heute());
   const fehlbetrag = Math.round(w.uebrig) < 0, einnahmen = [
-    ...(o.wohnungen > 0 || o.miete != null ? [[o.wohnungen > 0 ? stueck(o.wohnungen, 'Wohnung', 'Wohnungen') : 'Feste Miete', euro(o.miete)]] : []),
+    ...(o.wohnungen > 0 || o.miete != null ? [[o.wohnungen > 0 ? stueck(o.wohnungen, 'Wohnung', 'Wohnungen') : 'Feste Miete', euro(R.festeMiete(o))]] : []),
     ...(w.ferien !== 0 || o.ferien > 0 ? [w.kalender ? [`${stueck(o.ferien, 'Ferienwohnung', 'Ferienwohnungen')}<small>${monatsname(heute())} laut Kalender: ${belegtText(w.kalender.naechte, 'ferien')}</small>`, euro(w.ferien)] : kurz(o, 'ferien', 'Ferienwohnung', 'Ferienwohnungen', 'Nächte', w.ferien)] : []),
     ...(w.monteur !== 0 || o.monteur > 0 ? [!w.kalenderM && R.nurMiete(o) ? [stueck(o.monteur, 'Monteurbett', 'Monteurbetten'), 'feste Miete'] : w.kalenderM ? [`${stueck(o.monteur, 'Monteurbett', 'Monteurbetten')}<small>${monatsname(heute())} laut Kalender: ${viele(o, 'monteur') ? tageText(o, heute().slice(0, 7)) : belegtText(w.kalenderM.naechte, 'monteur')}</small>`, euro(w.monteur)] : kurz(o, 'monteur', 'Monteurbett', 'Monteurbetten', 'Tage', w.monteur)] : [])];
+  if (o.parkBelegt > 0 || o.parkFrei > 0) einnahmen.push([`${o.parkBelegt > 0 ? stueck(o.parkBelegt, 'Parkplatz', 'Parkplätze') + ' vermietet' : 'Parkplätze'}<small>${[o.parkPreis != null ? `je ${euro(o.parkPreis)}` : '', o.parkFrei > 0 ? `${zahlText(o.parkFrei)} noch frei` : 'keiner frei'].filter(Boolean).join(', ')}</small>`, w.park == null ? 'fehlt' : euro(w.park)]);
   if (o.eigen > 0) einnahmen.push([stueck(o.eigen, 'Wohnung Eigenbedarf', 'Wohnungen Eigenbedarf'), 'ohne Miete']);
   const da = einnahmen.some(x => x[1] !== 'fehlt');
   const kredit = [['Kreditrate im Monat', w.fehlt.includes('Kreditrate') ? 'fehlt' : euro(w.rate)], ['Davon Tilgung', w.tilgung == null || !w.rate ? 'fehlt' : euro(w.tilgung)], ['Noch offen (heute, gerechnet)', euro(w.schuld)], ['Zinssatz', o.zins == null ? 'fehlt' : zahlText(o.zins, 2) + ' %'], ['Abbezahlt in', dauer(w.restMonate)], ['Kaufpreis', euro(o.kaufpreis)], ['Heutiger Wert', euro(o.wert)], ['Gehört schon dir', euro(w.vermoegen)]].filter(x => x[1] !== 'fehlt');
   const link = `#/bearbeiten/${encodeURIComponent(o.id)}`;
+  const einzelne = o.wohnungen >= 2 && (o.wohnungenTitel || o.wohnungenPreise) ? bisN(anzahlVon(o, 'wohnungen')).map(nr => [esc(platzName(o, 'wohnungen', nr)), euro(o.wohnungenPreise?.[nr])]) : [];
   return `<header class="kopf"><a class="zurueck" href="#/">‹ Überblick</a><div class="oben">${haus(o)}<div><h1>${esc(o.name)}</h1><p>${ort(o)}</p></div></div>
     ${w.fehlt.length ? `<p class="was">Wie viel bleibt übrig?</p><p>Dafür fehlt noch: ${w.fehlt.join(', ')}.</p><div class="knoepfe"><a class="knopf hell" href="${link}">Angaben ergänzen</a></div>`
     : `<p class="was">${fehlbetrag ? 'Fehlt' : 'Bleibt'} ${w.ausKalender ? 'im ' + monatsname(heute()) : 'jeden Monat'}${fehlbetrag ? '' : ' übrig'}</p><div class="gross">${euro(Math.abs(w.uebrig))}</div><p>${w.ausKalender ? 'Vor Steuern' : `${fehlbetrag ? 'Das sind' : 'Macht'} ${euro(Math.abs(w.uebrig) * 12)} im Jahr, vor Steuern`}</p>`}</header>
@@ -277,6 +292,7 @@ function objektHtml(o) {
       ${teile(w).filter(([k]) => k !== 'uebrig').map(([k, v]) => `<div><dt><i class="${k}"></i>${NAMEN[k]}</dt><dd>${euro(-v)}</dd></div>`).join('')}
       <div class="summe"><dt>${fehlbetrag ? '' : '<i class="uebrig"></i>'}${fehlbetrag ? 'Fehlt' : 'Bleibt übrig'}</dt><dd class="${fehlbetrag ? 'minus' : 'gut'}">${euro(Math.abs(w.uebrig))}</dd></div>`}</dl></div>`}
     ${w.tilgung >= .5 && !w.fehlt.length ? `<p class="hinweis">Die Tilgung ist nicht weg: Um ${euro(w.tilgung)} sinken diesen Monat deine Schulden.</p>` : ''}
+    ${einzelne.length ? `<h2>Deine Wohnungen</h2>${werte(einzelne)}` : ''}
     ${o.ferien >= 1 ? kalender(o, 'ferien') : ''}${o.monteur >= 1 ? kalender(o, 'monteur') : ''}
     ${kredit.length ? `<h2>Kredit und Wert</h2>${werte(kredit)}` : ''}
     ${w.schuld > 0 ? `<p class="hinweis">Gerechnet ab ${euro(o.restschuld)} am ${datum(o.stand)}, bei gleichem Zins und gleicher Rate. Genau steht es auf dem Kontoauszug der Bank.</p>` : ''}
@@ -293,6 +309,8 @@ const KAL = {
   monteur: { k: 'monteurKalender', start: 'monteurStart', namen: 'monteurName', titel: 'Kalender Monteurbetten', eins: 'Bett', gruppe: 'Monteurbett', preis: 'Preis pro Bett und Tag', tage: ['Tag', 'Tage'], ein: 'Einzug', aus: 'Auszug', die: 'der' },
 };
 const tageWort = (n, art) => stueck(n, ...KAL[art].tage), belegtText = (n, art) => `${tageWort(n, art)} belegt`;
+// Eigener Name, sonst „Wohnung 1“ oder „Bett 1“
+const platzName = (o, art, nr) => o[art + 'Titel']?.[nr] || `${art === 'monteur' ? 'Bett' : 'Wohnung'} ${nr}`;
 const viele = (o, art) => art === 'monteur' && o.monteur >= 2;
 const anzahlVon = (o, art) => Math.min(60, Math.floor(o[art]));
 const bisN = n => Array.from({ length: n }, (_, i) => i + 1);
@@ -359,15 +377,15 @@ function kalender(o, art) {
     return `<button type="button" data-tag="${t}" aria-pressed="${b > 0}"${klasse ? ` class="${klasse}"` : ''} aria-label="${+t.slice(8)}. ${monatsname(t)}, ${!b ? 'frei' : mehr ? `${b} von ${n} Betten belegt` : `belegt, ${euro(p)}`}">${+t.slice(8)}<small>${!b ? '' : mehr ? `${b}/${n}` : zahlText(Math.round(p)) + '\u00a0€'}</small></button>`;
   });
   const preise = bisN(n).map(nr => R.preis(o, art, nr)), preis = mehr ? kal.preis ?? gleicherPreis(preise) : R.preis(o, art, kal.nr);
-  const preisFeld = feld('kalpreis' + (art === 'ferien' ? '' : 'M'), !mehr && n > 1 ? `${K.preis}, ${K.eins} ${kal.nr}` : K.preis, '€', fuerFeld(preis, ''), mehr && preis == null && preise.some(x => x != null) ? 'Leer: Jedes Bett behält seinen eigenen Preis.' : '');
+  const preisFeld = feld('kalpreis' + (art === 'ferien' ? '' : 'M'), !mehr && n > 1 ? `${K.preis}, ${esc(platzName(o, art, kal.nr))}` : K.preis, '€', fuerFeld(preis, ''), mehr && preis == null && preise.some(x => x != null) ? 'Leer: Jedes Bett behält seinen eigenen Preis.' : '');
   return `<h2>${K.titel}</h2><div class="karte kalender" data-kal="${art}">
     ${mehr ? `<div class="paar zwei">${feld('bettenzahl', 'Wie viele Betten?', 'Betten', kal.zahl || '')}${preisFeld}</div>
     <details class="welche"${kal.wahl.length ? ' open' : ''}><summary>Bestimmte Betten auswählen</summary><p class="hinweis">Muss nicht sein. Ohne Auswahl nimmt die App Betten, die frei sind.</p><div class="wahl betten" role="group" aria-label="Bestimmte Betten">${bisN(n).map(i => `<button type="button" data-nr="${i}" aria-label="Bett ${i}" aria-pressed="${kal.wahl.includes(i)}">${i}</button>`).join('')}</div></details>`
-    : `${n > 1 ? `<div class="wahl" role="group" aria-label="${K.gruppe}">${bisN(n).map(i => `<button type="button" data-nr="${i}" aria-pressed="${kal.nr === i}">${K.eins} ${i}</button>`).join('')}</div>` : ''}${preisFeld}`}
+    : `${n > 1 ? `<div class="wahl" role="group" aria-label="${K.gruppe}">${bisN(n).map(i => `<button type="button" data-nr="${i}" aria-pressed="${kal.nr === i}">${esc(platzName(o, art, i))}</button>`).join('')}</div>${art === 'ferien' ? `<a class="textlink" href="#/bearbeiten/${encodeURIComponent(o.id)}/ferien">Wohnungen umbenennen</a>` : ''}` : ''}${preisFeld}`}
     <button type="button" class="knopf voll" data-buchen>${K.ein} und ${K.aus} wählen</button>
     ${raster}
     <div class="tagfeld">${buchungen(o, art, kal.tag).map((g, i) => buchungKarte(o, art, g, i)).join('')}</div>
-    <dl class="werte"><div class="summe"><dt>${mehr ? `${monatsname(kal.monat)}, alle Betten` : n > 1 ? `${K.eins} ${kal.nr}` : monatsname(kal.monat)}<small>${mehr ? tageText(o, kal.monat) : belegtText(eine.naechte, art)}</small></dt><dd class="gut">${euro(eine.summe)}</dd></div>
+    <dl class="werte"><div class="summe"><dt>${mehr ? `${monatsname(kal.monat)}, alle Betten` : n > 1 ? esc(platzName(o, art, kal.nr)) : monatsname(kal.monat)}<small>${mehr ? tageText(o, kal.monat) : belegtText(eine.naechte, art)}</small></dt><dd class="gut">${euro(eine.summe)}</dd></div>
     ${!mehr && n > 1 ? `<div><dt>Alle ${n} zusammen<small>${belegtText(alle.naechte, art)}</small></dt><dd>${euro(alle.summe)}</dd></div>` : ''}</dl>
     <p class="hinweis">${mehr ? `${n - 1}/${n} heißt: ${n - 1} von ${n} Betten sind belegt. ` : ''}Tipp irgendeinen Tag einer Buchung an, um Preis, ${K.ein} oder ${K.aus} zu ändern oder sie zu entfernen. ${o[K.k] ? `Oben zählt, was im ${monatsname(heute())} im Kalender steht.` : 'Sobald hier etwas eingetragen ist, rechnet die App oben mit dem Kalender.'}</p></div>`;
 }
@@ -490,7 +508,7 @@ function kalenderTippen(o, art) {
 }
 // Fenster mit drei Schritten: Einzug, Auszug, dann was es bringt mit OK. Danach geht es zurück in den Gesamtkalender
 function zeitraum(o, art, { nrs, zahl, von, fest, bisher, monat, preis }, fertig) {
-  const K = KAL[art], mehr = viele(o, art), wer = mehr ? stueck(zahl, 'Bett', 'Betten') : anzahlVon(o, art) > 1 ? `${K.eins} ${nrs[0]}` : '';
+  const K = KAL[art], mehr = viele(o, art), wer = mehr ? stueck(zahl, 'Bett', 'Betten') : anzahlVon(o, art) > 1 ? esc(platzName(o, art, nrs[0])) : '';
   const frei = (nr, t) => preisAm(o, art, nr, t) == null || !!bisher && t >= bisher.von && t < bisher.bis;
   let ein = von, ansicht = von && !bisher ? von.slice(0, 7) : monat;
   const freie = t => nrs.filter(nr => frei(nr, t));
@@ -580,21 +598,23 @@ seite.addEventListener('focusout', e => {
 });
 
 /* ---------- Eintragen und bearbeiten ---------- */
-function formular(o, neu) {
+function formular(o, neu, teil = '') {
   const schluessel = neu ? 'neu' : o.id;
   if (neu && Object.keys(o).length) delete daten.entwuerfe.neu;
   const entwurf = daten.entwuerfe[schluessel];
   const f = (k, l, e, h) => feld(k, l, e, fuerFeld(o[k], e === '%' ? '%' : ''), h);
-  seite.innerHTML = `<div class="titel"><a class="zurueck" href="${neu ? '#/' : '#/objekt/' + encodeURIComponent(o.id)}">‹ Zurück</a><h1>${neu ? 'Objekt eintragen' : 'Objekt bearbeiten'}</h1><p>${neu ? 'Nur der Name muss sein. Den Rest kannst du später ergänzen.' : 'Jede Änderung wird sofort gespeichert.'}</p></div>
+  // Alles Weitere ist zugeklappt, unter der Überschrift steht der Stand
+  const block = (k, titel, inhalt) => `<details class="teil" data-teil="${k}"${k === teil ? ' open' : ''}><summary><span>${titel}<small></small></span></summary>${inhalt}</details>`;
+  seite.innerHTML = `<div class="titel"><a class="zurueck" href="${neu ? '#/' : '#/objekt/' + encodeURIComponent(o.id)}">‹ Zurück</a><h1>${neu ? 'Objekt eintragen' : 'Objekt bearbeiten'}</h1><p>${neu ? 'Tipp eine Zeile an, um sie auszufüllen. Nur der Name muss sein.' : 'Tipp eine Zeile an, um sie zu ändern. Jede Änderung wird sofort gespeichert.'}</p></div>
     <form novalidate class="bloecke"><section>${textfeld('name', 'Name', o.name, 'z. B. Wohnung Lindenstraße')}${textfeld('adresse', 'Adresse', o.adresse, 'Straße, Ort')}</section>
-    <section><h2>Wohnungen, fest vermietet</h2><div class="paar">${f('wohnungen', 'Anzahl', 'Stück')}${f('miete', 'Kaltmiete im Monat', '€', 'Alle zusammen, ohne Nebenkosten')}</div>${f('eigen', 'Eigenbedarf', 'Stück', 'Wohnungen, in denen du selbst wohnst. Oben nicht mitzählen.')}</section>
-    <details${o.ferien > 0 ? ' open' : ''}><summary>Ferienwohnungen</summary>${f('ferien', 'Anzahl', 'Stück', 'Ist eine fest vermietet? Dann zähl sie oben bei den Wohnungen mit.')}<div class="paar">${f('ferienPreis', 'Preis pro Nacht', '€')}${f('ferienTage', 'Belegt im Monat', 'Nächte', 'Im Schnitt, pro Ferienwohnung')}</div><div class="einzeln" data-art="ferien"></div><p class="hinweis">Genauer geht es mit dem Kalender. Du findest ihn nach dem Speichern auf der Seite des Hauses.</p></details>
-    <details${o.monteur > 0 ? ' open' : ''}><summary>Bettvermietung (Monteure)</summary>${f('monteur', 'Anzahl Betten', 'Stück', 'Alle Betten im Haus zusammen, nicht die Zimmer')}<div class="paar">${f('monteurPreis', 'Preis pro Tag', '€', 'Für ein Bett')}${f('monteurTage', 'Belegt im Monat', 'Tage', 'Im Schnitt, pro Bett')}</div><div class="einzeln" data-art="monteur"></div><p class="hinweis">Genauer geht es mit dem Kalender. Du findest ihn nach dem Speichern auf der Seite des Hauses.</p></details>
-    <section><h2>Ausgaben im Monat</h2>${f('kosten', 'Kosten, die du selbst zahlst', '€', 'Zum Beispiel Verwaltung und Rücklage')}${f('rate', 'Kreditrate an die Bank', '€', 'Zinsen und Tilgung zusammen')}</section>
-    <section><h2>Kredit</h2><div class="paar">${f('restschuld', 'Restschuld', '€', '0, wenn abbezahlt')}<div class="feld"><label for="stand">Restschuld am</label><div class="eingabe"><input type="date" id="stand" name="stand" value="${esc(o.stand || heute())}" max="${heute()}"></div></div></div>
-    <div class="paar">${f('zins', 'Zinssatz im Jahr', '%')}${f('tilgung', 'Tilgung im Monat', '€')}</div><p class="hinweis" id="tilginfo" role="status"></p></section>
-    <section><h2>Wert</h2><div class="paar">${f('kaufpreis', 'Kaufpreis', '€')}${f('wert', 'Heutiger Wert', '€', 'Leer lassen, wenn du ihn nicht kennst')}</div></section>
-    <section><div class="feld"><label for="notiz">Notiz</label><div class="eingabe"><textarea id="notiz" name="notiz" rows="3" maxlength="2000">${esc(o.notiz)}</textarea></div></div></section>
+    ${block('wohnungen', 'Wohnungen, fest vermietet', `${f('wohnungen', 'Wie viele?', 'Stück')}<div class="einzeln" data-art="wohnungen"></div>${f('miete', 'Kaltmiete im Monat', '€', 'Ohne Nebenkosten')}<p class="hinweis" id="mietsumme" role="status"></p>${f('eigen', 'Eigenbedarf', 'Stück', 'Wohnungen, in denen du selbst wohnst. Oben nicht mitzählen.')}`)}
+    ${block('ferien', 'Ferienwohnungen', `${f('ferien', 'Wie viele?', 'Stück', 'Ist eine fest vermietet? Dann zähl sie oben bei den Wohnungen mit.')}<div class="paar">${f('ferienPreis', 'Preis pro Nacht', '€')}${f('ferienTage', 'Belegt im Monat', 'Nächte', 'Im Schnitt, pro Ferienwohnung')}</div><div class="einzeln" data-art="ferien"></div><p class="hinweis">Genauer geht es mit dem Kalender auf der Seite des Hauses.</p>`)}
+    ${block('monteur', 'Bettvermietung (Monteure)', `${f('monteur', 'Wie viele Betten?', 'Stück', 'Alle Betten im Haus zusammen, nicht die Zimmer')}<div class="paar">${f('monteurPreis', 'Preis pro Tag', '€', 'Für ein Bett')}${f('monteurTage', 'Belegt im Monat', 'Tage', 'Im Schnitt, pro Bett')}</div><details class="welche" hidden><summary>Betten mit eigenem Preis</summary><div class="einzeln" data-art="monteur"></div></details><p class="hinweis">Genauer geht es mit dem Kalender auf der Seite des Hauses.</p>`)}
+    ${block('park', 'Parkplätze', `<div class="paar zwei">${f('parkBelegt', 'Vermietet', 'Stück')}${f('parkFrei', 'Noch frei', 'Stück')}</div>${f('parkPreis', 'Preis für einen Parkplatz im Monat', '€', 'Kommt zur Miete dazu. Ist er schon in der Kaltmiete drin, trag 0 ein.')}`)}
+    ${block('kredit', 'Kredit und Kosten', `${f('kosten', 'Kosten im Monat, die du selbst zahlst', '€', 'Zum Beispiel Verwaltung und Rücklage')}${f('rate', 'Kreditrate im Monat', '€', 'Zinsen und Tilgung zusammen')}<div class="paar">${f('restschuld', 'Restschuld', '€', '0, wenn abbezahlt')}<div class="feld"><label for="stand">Restschuld am</label><div class="eingabe"><input type="date" id="stand" name="stand" value="${esc(o.stand || heute())}" max="${heute()}"></div></div></div>
+    <div class="paar">${f('zins', 'Zinssatz im Jahr', '%')}${f('tilgung', 'Tilgung im Monat', '€')}</div><p class="hinweis" id="tilginfo" role="status"></p>`)}
+    ${block('wert', 'Kaufpreis und Wert', `<div class="paar">${f('kaufpreis', 'Kaufpreis', '€')}${f('wert', 'Heutiger Wert', '€', 'Leer lassen, wenn du ihn nicht kennst')}</div>`)}
+    ${block('notizen', 'Notiz', `<div class="feld"><div class="eingabe"><textarea id="notiz" name="notiz" aria-label="Notiz" rows="3" maxlength="2000">${esc(o.notiz)}</textarea></div></div>`)}
     <div class="knoepfe"><button class="knopf">${neu ? 'Speichern' : 'Fertig'}</button>${neu ? '' : '<button type="button" class="knopf still" id="zurueck" hidden>Änderungen zurücknehmen</button><button type="button" class="knopf weg">Löschen</button>'}</div></form>`;
   const form = seite.querySelector('form');
   // Angefangenes bleibt erhalten, auch wenn die App geschlossen wird
@@ -612,13 +632,16 @@ function formular(o, neu) {
   };
   // Ab zwei Wohnungen oder Betten: für jede ein eigenes Preisfeld
   const einzeln = (werte = {}) => form.querySelectorAll('.einzeln').forEach(b => {
-    const a = b.dataset.art, n = R.zahl(form.elements[a].value), anzahl = n >= 2 ? Math.min(60, Math.floor(n)) : 0;
-    if (b.querySelectorAll('input').length !== anzahl) {
+    const a = b.dataset.art, n = R.zahl(form.elements[a].value), anzahl = n >= 2 ? Math.min(60, Math.floor(n)) : 0, mitName = a !== 'monteur';
+    if (b.querySelectorAll('[data-zahl]').length !== anzahl) {
       const merk = JSON.parse(b.dataset.merk || '{}'); b.querySelectorAll('input').forEach(i => { merk[i.name] = i.value; }); b.dataset.merk = JSON.stringify(merk);
       const wert = nr => { const k = `${a}Preis_${nr}`; return werte[k] ?? merk[k] ?? fuerFeld(o[a + 'Preise']?.[nr], ''); };
-      b.innerHTML = !anzahl ? '' : `<h3>Eigener Preis je ${a === 'ferien' ? 'Wohnung' : 'Bett'}</h3><p class="hinweis">Leer heißt: Der Preis oben gilt.</p><div class="paar">${Array.from({ length: anzahl }, (_, i) => feld(`${a}Preis_${i + 1}`, `${a === 'ferien' ? 'Wohnung' : 'Bett'} ${i + 1}`, '€', wert(i + 1))).join('')}</div>`;
+      const name = nr => { const k = `${a}Titel_${nr}`; return werte[k] ?? merk[k] ?? o[a + 'Titel']?.[nr] ?? ''; };
+      b.innerHTML = !anzahl ? '' : mitName ? `<div class="spalten" aria-hidden="true"><span>Name</span><span>${a === 'ferien' ? 'Eigener Preis' : 'Kaltmiete'}</span></div>${bisN(anzahl).map(nr => `<div class="platz">${textfeld(`${a}Titel_${nr}`, `Name von Wohnung ${nr}`, name(nr), `Wohnung ${nr}`).replace('maxlength="120"', 'maxlength="40"')}${feld(`${a}Preis_${nr}`, `${a === 'ferien' ? 'Eigener Preis' : 'Kaltmiete'} von Wohnung ${nr}`, '€', wert(nr))}</div>`).join('')}<p class="hinweis">${a === 'ferien' ? 'Ohne eigenen Preis gilt der Preis oben.' : 'Beim Namen zum Beispiel „Penthouse“ oder „Erdgeschoss links“. Steht eine leer, trag 0 ein.'}</p>`
+        : `<p class="hinweis">Leer heißt: Der Preis oben gilt.</p><div class="paar">${bisN(anzahl).map(nr => feld(`${a}Preis_${nr}`, `Bett ${nr}`, '€', wert(nr))).join('')}</div>`;
     }
-    b.querySelectorAll('input').forEach(i => { i.dataset.sonst = i.placeholder = form.elements[a + 'Preis'].value; });
+    if (!mitName) b.closest('details').hidden = !anzahl;
+    b.querySelectorAll('[data-zahl]').forEach(i => { i.dataset.sonst = i.placeholder = form.elements[a + 'Preis']?.value || ''; });
   });
   // Rate = Zinsen + Tilgung: Eins von beiden reicht, das andere rechnet die App aus
   let fuehrt = 'rate';
@@ -639,7 +662,6 @@ function formular(o, neu) {
   };
   if (entwurf) {
     for (const [k, v] of Object.entries(entwurf)) { const i = form.elements.namedItem(k); if (i) i.value = v; }
-    form.querySelectorAll('details').forEach(d => { if ([...d.querySelectorAll('input')].some(i => i.value)) d.open = true; });
     form.insertAdjacentHTML('beforebegin', '<div class="entwurf"><p>' + (neu ? 'Deine angefangenen Eingaben sind noch da. Zum Übernehmen unten auf „Speichern“ tippen.' : 'Deine angefangenen Eingaben sind jetzt gespeichert.') + '</p><button type="button" class="knopf still">' + (neu ? 'Verwerfen' : 'Zurücknehmen') + '</button></div>');
     seite.querySelector('.entwurf button').onclick = () => { if (!neu) return form.querySelector('#zurueck').click(); delete daten.entwuerfe[schluessel]; speichern(); formular({}, neu); };
   } else if (neu && Object.keys(o).length) merken();
@@ -653,14 +675,36 @@ function formular(o, neu) {
     if (!hatStrasse({ adresse: form.elements.adresse.value })) l.adresse = form.elements.adresse.value.trim() ? 'Straße fehlt noch' : noch;
     for (const a of ['ferien', 'monteur']) if ([a, a + 'Preis', a + 'Tage'].some(da) && !(o[KAL[a].k] && da(a))) for (const k of [a, a + 'Preis', a + 'Tage']) l[k] = noch;
     // Hat jede ihren eigenen Preis, braucht es den für alle nicht
-    form.querySelectorAll('.einzeln').forEach(b => { const i = [...b.querySelectorAll('input')]; if (i.length && i.every(x => x.value.trim())) delete l[b.dataset.art + 'Preis']; });
+    form.querySelectorAll('.einzeln').forEach(b => { const i = [...b.querySelectorAll('[data-zahl]')]; if (i.length && i.every(x => x.value.trim())) delete l[b.dataset.art + 'Preis']; });
     if (da('monteur') && z('miete') != null && !da('monteurPreis') && !da('monteurTage')) for (const k of ['monteur', 'monteurPreis', 'monteurTage']) delete l[k];
-    if (da('wohnungen')) l.miete = noch;
+    const mieten = [...form.querySelectorAll('.einzeln[data-art=wohnungen] [data-zahl]')], volle = mieten.filter(i => R.zahl(i.value) >= 0 && i.value.trim()), alleDa = mieten.length > 0 && volle.length === mieten.length;
+    const gesamt = form.elements.miete.closest('.feld'), msumme = volle.reduce((x, i) => x + R.zahl(i.value), 0);
+    // Hat jede Wohnung ihre Miete, zählt die Summe. Vorher zählt die Miete für alle zusammen
+    gesamt.hidden = alleDa || mieten.length > 0 && z('miete') == null && document.activeElement !== form.elements.miete;
+    gesamt.querySelector('label').textContent = mieten.length ? 'Bisher: Kaltmiete für alle zusammen' : 'Kaltmiete im Monat';
+    gesamt.querySelector('small').textContent = mieten.length ? 'Sie gilt, bis oben jede Wohnung ihre Miete hat.' : 'Ohne Nebenkosten';
+    form.querySelector('#mietsumme').textContent = alleDa ? `Zusammen ${euro(msumme)} im Monat` : '';
+    if (da('wohnungen')) { if (!mieten.length) l.miete = noch; else if (z('miete') == null) for (const i of mieten) l[i.name] = noch; }
     else if (!da('ferien') && !da('monteur') && !da('eigen')) l.miete = 'Oder unten Ferienwohnungen oder Bettvermietung eintragen';
     if (z('restschuld') !== 0) l.rate = l.restschuld = l.zins = noch;
+    if (da('parkBelegt')) l.parkPreis = noch;
     fehltNoch(form, l);
+    // Stand je Zeile, damit er nichts aufklappen muss
+    const m = alleDa ? msumme : z('miete'), rate = z('rate');
+    const stand = {
+      wohnungen: [da('wohnungen') ? stueck(z('wohnungen'), 'Wohnung', 'Wohnungen') : '', m != null ? euro(m) : '', da('eigen') ? `${zahlText(z('eigen'))} Eigenbedarf` : ''],
+      ferien: [da('ferien') ? stueck(z('ferien'), 'Wohnung', 'Wohnungen') : ''], monteur: [da('monteur') ? stueck(z('monteur'), 'Bett', 'Betten') : ''],
+      park: [da('parkBelegt') ? `${zahlText(z('parkBelegt'))} vermietet` : '', da('parkFrei') ? `${zahlText(z('parkFrei'))} frei` : ''],
+      kredit: [z('restschuld') === 0 ? 'Abbezahlt' : rate != null ? `Rate ${euro(rate)}` : '', da('kosten') ? `Kosten ${euro(z('kosten'))}` : ''],
+      wert: [da('wert') ? euro(z('wert')) : da('kaufpreis') ? euro(z('kaufpreis')) : ''], notizen: [form.elements.notiz.value.trim().split('\n')[0].slice(0, 40)],
+    };
+    form.querySelectorAll('.teil').forEach(d => {
+      const luecke = d.querySelector('.feld.offen:not([hidden])'), text = stand[d.dataset.teil].filter(Boolean).join(', '), s = d.querySelector('summary small');
+      s.textContent = [text, luecke ? 'fehlt noch' + (text ? ' etwas' : '') : ''].filter(Boolean).join(', ') || 'Nichts eingetragen'; s.classList.toggle('minus', !!luecke);
+    });
   };
   form.addEventListener('input', offen); offen();
+  form.elements.miete.addEventListener('focusout', () => setTimeout(() => { if (form.isConnected) offen(); }));
   // Feld verlassen: ein geleertes Feld füllt sich aus den anderen wieder
   form.addEventListener('focusout', e => { if (['rate', 'tilgung', 'restschuld', 'zins'].includes(e.target.name)) setTimeout(() => { if (form.isConnected) { const vor = form.elements.rate.value + '|' + form.elements.tilgung.value; kreditRechnen(); if (vor !== form.elements.rate.value + '|' + form.elements.tilgung.value) { merken(); offen(); } } }); });
   // Wert beim Antippen des Feldes: Wird daraus Unsinn, gilt dieser weiter und nicht das halb Getippte
@@ -676,10 +720,13 @@ function formular(o, neu) {
       n[i.name] = z != null && !(z >= 0) || zuViel ? NaN : z;
       if (Number.isNaN(n[i.name])) { erstes ??= i; if (!streng) n[i.name] = i.name === fokus.name ? fokus.wert : bisher(i.name); }
     });
-    for (const a of ['ferien', 'monteur']) {
+    for (const a of ['wohnungen', 'ferien', 'monteur']) {
       const anzahl = n[a] >= 2 ? n[a] : 0, preise = Object.fromEntries(Object.entries(o[a + 'Preise'] || {}).filter(([nr]) => +nr > anzahl));
       for (const k of Object.keys(n)) if (k.startsWith(a + 'Preis_')) { if (n[k] != null) preise[k.split('_')[1]] = n[k]; delete n[k]; }
       if (Object.keys(preise).length) n[a + 'Preise'] = preise;
+      const titel = Object.fromEntries(Object.entries(o[a + 'Titel'] || {}).filter(([nr]) => +nr > anzahl));
+      form.querySelectorAll(`[name^=${a}Titel_]`).forEach(i => { if (i.value.trim()) titel[i.name.split('_')[1]] = i.value.trim(); });
+      if (Object.keys(titel).length) n[a + 'Titel'] = titel;
     }
     // Ergibt sich die Tilgung aus den anderen Angaben, wird sie nicht extra gespeichert: Sie ändert sich jeden Monat
     if (n.tilgung == null || n.restschuld === 0 || n.restschuld > 0 && n.zins != null && n.rate != null) { if (!Number.isNaN(n.tilgung)) delete n.tilgung; }
@@ -692,7 +739,7 @@ function formular(o, neu) {
   form.onsubmit = e => {
     e.preventDefault();
     const { n, erstes } = auslesen(true);
-    if (erstes) { const zu = erstes.closest('details'); if (zu) zu.open = true; erstes.focus(); return; }
+    if (erstes) { for (let zu = erstes.closest('details'); zu; zu = zu.parentElement.closest('details')) zu.open = true; erstes.focus(); return; }
     // Beim Bearbeiten ist alles schon gespeichert
     if (!neu) { location.replace('#/objekt/' + o.id); return; }
     const alt = daten.objekte;
@@ -799,7 +846,7 @@ async function bilderLesen(dateien, stand) {
 }
 
 /* ---------- Verlauf der Rechnungen ---------- */
-const zahlenAus = v => { const e = {}; for (const k of ['kaufpreis', 'miete', 'kosten', 'eigenkapital']) e[k] = R.zahl(v[k]); for (const k of ['zins', 'tilgung', 'steuer', 'notar', 'makler']) e[k] = R.zahl(v[k], true); return e; };
+const zahlenAus = v => { const e = {}; for (const k of ['kaufpreis', 'miete', 'kosten', 'eigenkapital', 'wohnungen']) e[k] = R.zahl(v[k]); for (const k of ['zins', 'tilgung', 'steuer', 'notar', 'makler']) e[k] = R.zahl(v[k], true); return e; };
 const FEHLT = [['kaufpreis', 'Kaufpreis'], ['miete', 'Kaltmiete'], ['zins', 'Zinssatz'], ['tilgung', 'Tilgung'], ['steuer', 'Bundesland']];
 const wasFehlt = e => FEHLT.filter(([k]) => e[k] == null || k === 'kaufpreis' && !e[k]).map(x => x[1]);
 const allesZahlen = e => Object.values(e).every(n => n == null || n >= 0);
@@ -939,7 +986,7 @@ async function miniatur(datei) {
   } catch { return null; } finally { URL.revokeObjectURL(url); }
 }
 function rechner() {
-  const r = { notar: '2', makler: '3,57', tilgung: '2', bindung: 'O', ...daten.rechner };
+  const r = { notar: '2', makler: '0', tilgung: '2', bindung: 'O', ...daten.rechner };
   // Der Zins folgt dem Durchschnitt, bis er selbst einen eintippt
   let auto = r.zinsAuto ?? !r.zins;
   const f = (k, l, e, h) => feld(k, l, e, r[k] ?? '', h);
@@ -947,11 +994,11 @@ function rechner() {
   seite.innerHTML = `<div class="titel"><h1>Lohnt sich der Kauf?</h1></div>${reiter('rechner')}
     <form novalidate class="bloecke"><section><h2>Anzeige als Screenshot</h2><p class="hinweis" style="margin:-.5rem 0 1rem">Die App liest Preis, Miete und mehr aus dem Bild und trägt es ein. Du kannst auch mehrere Bilder auswählen.</p>
       <div id="bilder" class="bilder"></div><label class="knopf voll" id="bildknopf" tabindex="0"><span>Screenshots hinzufügen</span><input type="file" id="bild" accept="image/*" multiple hidden></label><div id="gelesen" role="status"></div></section>
-    <section>${textfeld('titel', 'Name der Rechnung', r.titel, 'Kann leer bleiben')}${f('kaufpreis', 'Kaufpreis', '€')}${f('miete', 'Kaltmiete im Monat', '€')}${f('kosten', 'Kosten im Monat, die du selbst zahlst', '€', 'Zum Beispiel Verwaltung und Rücklage')}</section>
+    <section>${textfeld('titel', 'Name der Rechnung', r.titel, 'Kann leer bleiben')}${f('kaufpreis', 'Kaufpreis', '€')}<div class="paar zwei">${f('wohnungen', 'Wie viele Wohnungen?', 'Stück', 'Im ganzen Haus')}${f('miete', 'Kaltmiete im Monat', '€', 'Für alle zusammen')}</div>${f('kosten', 'Kosten im Monat, die du selbst zahlst', '€', 'Zum Beispiel Verwaltung und Rücklage')}</section>
     <section><h2>Kredit</h2>${f('eigenkapital', 'Eigenkapital', '€', 'Geld, das du selbst mitbringst')}<div class="feld"><label for="bindung">Zins fest für</label><div class="eingabe"><select id="bindung" name="bindung">${Object.entries(BINDUNG).map(([k, t]) => `<option value="${k}"${k === r.bindung ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
     <div class="paar">${f('zins', 'Zinssatz', '%')}${f('tilgung', 'Tilgung am Anfang', '%')}</div><div id="zinsinfo" class="zinsinfo"></div></section>
     <section><h2>Kaufnebenkosten</h2><div class="feld"><label for="land">Bundesland</label><div class="eingabe"><select id="land" name="land"><option value="">Bitte wählen</option>${Object.keys(R.STEUER).map(l => `<option${l === r.land ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
-    <div class="paar">${f('steuer', 'Grunderwerbsteuer', '%')}${f('notar', 'Notar, Grundbuch', '%')}${f('makler', 'Makler', '%', '0, wenn ohne Makler')}</div></section></form>
+    <p class="hinweis" id="nebenkosten"></p><details class="welche" id="neben"><summary>Prozente ändern</summary><div class="paar">${f('steuer', 'Grunderwerbsteuer', '%')}${f('notar', 'Notar, Grundbuch', '%')}${f('makler', 'Makler', '%', 'Nur, wenn er nicht im Kaufpreis steckt')}</div></details></section></form>
     <section id="ergebnis"></section><div class="unten" id="kurz"></div>`;
   const form = seite.querySelector('form');
   const rechne = () => {
@@ -960,6 +1007,7 @@ function rechner() {
     const fehlen = wasFehlt(e), offen = Object.fromEntries(FEHLT.map(([k]) => [k === 'steuer' ? 'land' : k, 'fehlt noch']));
     if (e.steuer != null) delete offen.land;
     fehltNoch(form, offen);
+    document.getElementById('nebenkosten').textContent = `Steuer ${e.steuer == null ? 'je nach Bundesland' : fuerFeld(e.steuer, '%') + '\u00a0%'}, Notar ${fuerFeld(e.notar || 0, '%')}\u00a0%, Makler ${fuerFeld(e.makler || 0, '%')}\u00a0%`;
     const kurz = document.getElementById('kurz'), erg = document.getElementById('ergebnis');
     kurz.className = 'unten';
     if (falsch || fehlen.length) {
@@ -971,13 +1019,14 @@ function rechner() {
     document.getElementById('auswerten').onclick = () => auswertung(e, k);
     erg.innerHTML = `<h2>${k.uebrig < -.5 ? 'Die Miete trägt den Kredit nicht' : 'Die Miete trägt den Kredit'}</h2>${mietbalken(k)}
       <h2>Der Kauf</h2>${werte([['Kaufpreis', euro(e.kaufpreis)], ['Grunderwerbsteuer', euro(k.steuer)], ['Notar, Grundbuch', euro(k.notar)], ['Makler', euro(k.makler)], ['Kostet zusammen', euro(k.gesamt)], ['Kredit von der Bank', euro(k.kredit)]])}
+      ${e.wohnungen >= 2 ? `<h2>Pro Wohnung</h2>${werte([['Kaufpreis', euro(e.kaufpreis / e.wohnungen)], ['Kaltmiete im Monat', euro(e.miete / e.wohnungen)], [k.uebrig < -.5 ? 'Fehlt im Monat' : 'Bleibt im Monat', euro(Math.abs(k.uebrig) / e.wohnungen)]])}<p class="hinweis">Im Schnitt, bei ${zahlText(e.wohnungen)} Wohnungen.</p>` : ''}
       <h2>Kennzahlen</h2>${werte([['Kreditrate im Monat', euro(k.rate)], ['Trägt sich ab einer Miete von', euro(Math.ceil(k.noetig - 1e-6))], ['Mietrendite brutto', prozent(k.brutto)], ['Mietrendite netto', prozent(k.netto)], ['Kaufpreis in Jahresmieten', k.faktor == null ? '–' : zahlText(k.faktor, 1)], ['Kredit abbezahlt in', dauer(k.restMonate)]])}
       <p class="hinweis">Netto heißt: nach deinen Kosten und mit Kaufnebenkosten. Gerechnet vor Steuern, bei gleichem Zins bis zum Ende und ohne Leerstand oder Reparaturen.</p>
       <div class="knoepfe"><button class="knopf" id="sichernR"${daten.rechner.gesichert ? ' disabled' : ''}>${daten.rechner.gesichert ? 'Im Verlauf gespeichert' : 'Im Verlauf speichern'}</button><button class="knopf still" id="leeren">Neue Rechnung</button><button class="knopf still" id="uebernehmen">Gekauft: in den Überblick</button></div>`;
     document.getElementById('sichernR').onclick = () => { merken(false); if (inVerlauf()) { melden('Im Verlauf gespeichert'); seite.querySelector('.reiter').outerHTML = reiter('rechner'); rechne(); } };
     document.getElementById('uebernehmen').onclick = () => {
       const c = n => Math.round(n * 100) / 100;
-      vorlage = { name: daten.rechner.titel || '', adresse: [daten.rechner.plz, daten.rechner.ort].filter(Boolean).join(' '), kaufpreis: e.kaufpreis, miete: e.miete, kosten: e.kosten, rate: c(k.rate), zins: e.zins, restschuld: c(k.kredit), stand: heute() };
+      vorlage = { name: daten.rechner.titel || '', adresse: [daten.rechner.plz, daten.rechner.ort].filter(Boolean).join(' '), kaufpreis: e.kaufpreis, wohnungen: e.wohnungen, miete: e.miete, kosten: e.kosten, rate: c(k.rate), zins: e.zins, restschuld: c(k.kredit), stand: heute() };
       location.hash = '#/neu';
     };
     document.getElementById('leeren').onclick = async () => {
@@ -1039,22 +1088,23 @@ function rechner() {
     if (fund.kaufpreis && alt && alt !== fund.kaufpreis && await fragen(`Im Bild steht ein anderer Kaufpreis: ${euro(fund.kaufpreis)}. Ist das eine neue Immobilie?`, 'Ja, neue Rechnung', 'Nein, gleiche')) {
       if (!daten.rechner.gesichert) inVerlauf();
       daten.rechner.bilder = [];
-      for (const k of ['titel', 'kaufpreis', 'miete', 'kosten', 'steuer', 'land']) el.namedItem(k).value = '';
-      el.makler.value = '3,57'; daten.rechner.id = daten.rechner.ort = daten.rechner.plz = undefined;
+      for (const k of ['titel', 'kaufpreis', 'wohnungen', 'miete', 'kosten', 'steuer', 'land']) el.namedItem(k).value = '';
+      el.makler.value = '0'; daten.rechner.id = daten.rechner.ort = daten.rechner.plz = undefined;
       form.querySelectorAll('.erkannt').forEach(x => x.classList.remove('erkannt'));
     }
     daten.rechner.bilder = [...(daten.rechner.bilder || []), ...minis].slice(-6); bilderZeigen();
-    const drin = [], setz = (k, wert, name, zeig) => { const i = el.namedItem(k); if (i.value && i.value !== wert && !(k === 'makler' && i.value === '3,57')) return; i.value = wert; i.closest('.eingabe').classList.add('erkannt'); if (i.dataset.zahl) fehler(i, ''); drin.push(`${name} ${zeig}`); };
+    const drin = [], setz = (k, wert, name, zeig) => { const i = el.namedItem(k); if (i.value && i.value !== wert) return; i.value = wert; i.closest('.eingabe').classList.add('erkannt'); if (i.dataset.zahl) fehler(i, ''); drin.push(`${name} ${zeig}`); };
     if (fund.kaufpreis) setz('kaufpreis', fuerFeld(fund.kaufpreis), 'Kaufpreis', euro(fund.kaufpreis));
+    if (fund.wohnungen) setz('wohnungen', String(fund.wohnungen), 'Wohnungen:', fund.wohnungen);
     if (fund.miete) setz('miete', fuerFeld(fund.miete), 'Kaltmiete', euro(fund.miete) + (fund.jahresmiete ? ` (${euro(fund.jahresmiete)} im Jahr geteilt durch 12)` : ''));
     if (fund.kosten) setz('kosten', fuerFeld(fund.kosten), 'Kosten', euro(fund.kosten));
-    if (fund.makler != null) setz('makler', fuerFeld(fund.makler, '%'), 'Makler', fuerFeld(fund.makler, '%') + '\u00a0%');
     if (fund.land && (!el.land.value || el.land.value === fund.land)) { setz('land', fund.land, 'Bundesland', fund.land); el.steuer.value = fuerFeld(R.STEUER[fund.land], '%'); }
     if (fund.ort && !daten.rechner.ort) { daten.rechner.ort = fund.ort; daten.rechner.plz = fund.plz; }
     const offen = [['kaufpreis', 'Kaufpreis'], ['miete', 'Kaltmiete'], ['land', 'Bundesland']].filter(([k]) => !el.namedItem(k).value).map(x => x[1]);
+    if (fund.makler) document.getElementById('neben').open = true;
     const kaputt = funde.filter(x => !x).length;
     info.innerHTML = `${drin.length ? `<p><b>Eingetragen, bitte kurz prüfen:</b></p><ul>${drin.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p><b>Keine neuen Zahlen gefunden.</b> Am besten klappt ein Screenshot, auf dem Preis und Miete groß zu lesen sind.</p>'}
-      ${fund.hausgeld ? `<p>Hausgeld laut Anzeige: ${euro(fund.hausgeld)}. Trag bei den Kosten nur den Teil ein, den der Mieter nicht zahlt.</p>` : ''}${offen.length ? `<p>Steht nicht im Bild: ${offen.join(', ')}</p>` : ''}${andere ? `<p class="minus">Die Bilder zeigen verschiedene Kaufpreise. Eingetragen ist nur die Immobilie für ${euro(preis)}. Füg die andere danach einzeln hinzu.</p>` : ''}${kaputt ? `<p class="minus">${kaputt === 1 ? 'Ein Bild ließ' : kaputt + ' Bilder ließen'} sich nicht lesen.</p>` : ''}`;
+      ${fund.hausgeld ? `<p>Hausgeld laut Anzeige: ${euro(fund.hausgeld)}. Trag bei den Kosten nur den Teil ein, den der Mieter nicht zahlt.</p>` : ''}${fund.makler && R.zahl(el.makler.value, true) !== fund.makler ? `<p>Im Bild steht Makler ${fuerFeld(fund.makler, '%')}\u00a0%. Gerechnet wird mit ${esc(el.makler.value || '0')}\u00a0%. Kommt er extra dazu, trag ihn unten bei den Kaufnebenkosten ein.</p>` : ''}${offen.length ? `<p>Steht nicht im Bild: ${offen.join(', ')}</p>` : ''}${andere ? `<p class="minus">Die Bilder zeigen verschiedene Kaufpreise. Eingetragen ist nur die Immobilie für ${euro(preis)}. Füg die andere danach einzeln hinzu.</p>` : ''}${kaputt ? `<p class="minus">${kaputt === 1 ? 'Ein Bild ließ' : kaputt + ' Bilder ließen'} sich nicht lesen.</p>` : ''}`;
     merken(drin.length > 0);
   };
   zinsNeu = () => { if (form.isConnected) { zinsStand(); rechne(); } };
@@ -1063,7 +1113,7 @@ function rechner() {
 
 /* ---------- Seiten ---------- */
 function zeigen() {
-  const [, art = '', id = ''] = location.hash.split('/');
+  const [, art = '', id = '', teil = ''] = location.hash.split('/');
   const o = daten.objekte.find(x => x.id === decodeURIComponent(id));
   seite.className = ''; if (blatt.open) blatt.close();
   if (ladefehler) ueberblick();
@@ -1071,12 +1121,13 @@ function zeigen() {
   else if (art === 'verlauf') verlauf();
   else if (art === 'neu') { formular(vorlage || {}, true); vorlage = null; }
   else if (art === 'objekt' && o) objektSeite(o);
-  else if (art === 'bearbeiten' && o) formular(o, false);
+  else if (art === 'bearbeiten' && o) formular(o, false, teil);
   else ueberblick();
   document.querySelectorAll('#leiste a').forEach(a => { if ((a.dataset.tab === 'rechner') === (art === 'rechner' || art === 'verlauf')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   scrollTo(0, 0);
   if (springe && art === 'objekt' && o?.id === springe.id) seite.querySelector(`.kalender[data-kal=${springe.art}] .monat`)?.scrollIntoView({ block: 'start', behavior: 'instant' });
   springe = null;
+  if (teil) seite.querySelector('.teil[open]')?.scrollIntoView({ block: 'start', behavior: 'instant' });
 }
 addEventListener('hashchange', zeigen);
 // Über Mitternacht offen gelassen: Restschuld neu rechnen, aber kein Formular stören
