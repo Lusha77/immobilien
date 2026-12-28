@@ -226,3 +226,9 @@ html .tage button.teil { background: color-mix(in srgb, var(--belegt) 30%, var(-
 .textlink { color: var(--akzent); font-weight: 600; display: inline-block; padding: .5rem 0; }
 .wahl button { overflow-wrap: anywhere; }
 .bloecke > section > .paar.zwei:not(:last-child) { margin-bottom: 1.125rem; }
+
+/* Empfohlene Miete im Kaufrechner */
+.empfohlen { background: var(--grund); border-radius: .875rem; padding: .875rem 1rem; margin: 0 0 1.125rem; display: grid; gap: .5rem; } .empfohlen p { margin: 0; color: var(--leise); font-size: .9375rem; line-height: 1.4; } .empfohlen p b { color: var(--text); }
+.empfohlen p.vorschlag { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0 .75rem; font-weight: 700; color: var(--text); font-size: 1rem; } .empfohlen p.vorschlag b { font-size: 1.375rem; color: var(--gut); }
+.empfohlen .knopf { width: 100%; margin: 0; } .empfohlen details p + p { margin-top: .5rem; }
+.jede { background: var(--grund); border-radius: .875rem; padding: .75rem 1rem; margin: 0 0 1.125rem; } .bloecke .jede > summary { font-size: 1rem; margin: 0; } .jede[hidden] { display: none; } .jede h3 { font-size: 1rem; margin: 1rem 0 .5rem; } .jede .hinweis { margin: .4rem 0 0; } .jede .hinweis:empty { display: none; } .eingabe.summe { background: var(--grund); }

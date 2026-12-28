@@ -846,7 +846,7 @@ async function bilderLesen(dateien, stand) {
 }
 
 /* ---------- Verlauf der Rechnungen ---------- */
-const zahlenAus = v => { const e = {}; for (const k of ['kaufpreis', 'miete', 'kosten', 'eigenkapital', 'wohnungen']) e[k] = R.zahl(v[k]); for (const k of ['zins', 'tilgung', 'steuer', 'notar', 'makler']) e[k] = R.zahl(v[k], true); return e; };
+const zahlenAus = v => { const e = {}; for (const k of ['kaufpreis', 'miete', 'kosten', 'eigenkapital', 'wohnungen', 'flaeche']) e[k] = R.zahl(v[k]); for (const k of ['zins', 'tilgung', 'steuer', 'notar', 'makler']) e[k] = R.zahl(v[k], true); return e; };
 const FEHLT = [['kaufpreis', 'Kaufpreis'], ['miete', 'Kaltmiete'], ['zins', 'Zinssatz'], ['tilgung', 'Tilgung'], ['steuer', 'Bundesland']];
 const wasFehlt = e => FEHLT.filter(([k]) => e[k] == null || k === 'kaufpreis' && !e[k]).map(x => x[1]);
 const allesZahlen = e => Object.values(e).every(n => n == null || n >= 0);
@@ -994,14 +994,57 @@ function rechner() {
   seite.innerHTML = `<div class="titel"><h1>Lohnt sich der Kauf?</h1></div>${reiter('rechner')}
     <form novalidate class="bloecke"><section><h2>Anzeige als Screenshot</h2><p class="hinweis" style="margin:-.5rem 0 1rem">Die App liest Preis, Miete und mehr aus dem Bild und trägt es ein. Du kannst auch mehrere Bilder auswählen.</p>
       <div id="bilder" class="bilder"></div><label class="knopf voll" id="bildknopf" tabindex="0"><span>Screenshots hinzufügen</span><input type="file" id="bild" accept="image/*" multiple hidden></label><div id="gelesen" role="status"></div></section>
-    <section>${textfeld('titel', 'Name der Rechnung', r.titel, 'Kann leer bleiben')}${f('kaufpreis', 'Kaufpreis', '€')}<div class="paar zwei">${f('wohnungen', 'Wie viele Wohnungen?', 'Stück', 'Im ganzen Haus')}${f('miete', 'Kaltmiete im Monat', '€', 'Für alle zusammen')}</div>${f('kosten', 'Kosten im Monat, die du selbst zahlst', '€', 'Zum Beispiel Verwaltung und Rücklage')}</section>
+    <section>${textfeld('titel', 'Name der Rechnung', r.titel, 'Kann leer bleiben')}${f('kaufpreis', 'Kaufpreis', '€')}${textfeld('lage', 'Ort oder Postleitzahl', r.lage ?? [r.plz, r.ort].filter(Boolean).join(' '), 'Zum Beispiel Lahr')}
+      <div class="paar zwei">${f('wohnungen', 'Wohnungen', 'Stück')}${f('flaeche', 'Wohnfläche', 'm²')}</div><details class="teil jede" id="jede" hidden><summary><span>Jede Wohnung einzeln<small></small></span></summary><div></div></details>${f('miete', 'Kaltmiete im Monat', '€', 'Bei mehreren Wohnungen: alle zusammen')}<div id="empfohlen" class="empfohlen" role="status"></div>${f('kosten', 'Kosten im Monat, die du selbst zahlst', '€', 'Zum Beispiel Verwaltung und Rücklage')}</section>
     <section><h2>Kredit</h2>${f('eigenkapital', 'Eigenkapital', '€', 'Geld, das du selbst mitbringst')}<div class="feld"><label for="bindung">Zins fest für</label><div class="eingabe"><select id="bindung" name="bindung">${Object.entries(BINDUNG).map(([k, t]) => `<option value="${k}"${k === r.bindung ? ' selected' : ''}>${t}</option>`).join('')}</select></div></div>
     <div class="paar">${f('zins', 'Zinssatz', '%')}${f('tilgung', 'Tilgung am Anfang', '%')}</div><div id="zinsinfo" class="zinsinfo"></div></section>
     <section><h2>Kaufnebenkosten</h2><div class="feld"><label for="land">Bundesland</label><div class="eingabe"><select id="land" name="land"><option value="">Bitte wählen</option>${Object.keys(R.STEUER).map(l => `<option${l === r.land ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
     <p class="hinweis" id="nebenkosten"></p><details class="welche" id="neben"><summary>Prozente ändern</summary><div class="paar">${f('steuer', 'Grunderwerbsteuer', '%')}${f('notar', 'Notar, Grundbuch', '%')}${f('makler', 'Makler', '%', 'Nur, wenn er nicht im Kaufpreis steckt')}</div></details></section></form>
     <section id="ergebnis"></section><div class="unten" id="kurz"></div>`;
   const form = seite.querySelector('form');
+  // Jede Wohnung einzeln: em1, em2 … = Kaltmiete, ef1, ef2 … = Größe. Sind alle da, ist das Feld oben ihre Summe
+  const rat = (m2, o) => Math.round(m2 * o.preis / 10) * 10;
+  const jede = () => {
+    const n = R.zahl(form.elements.wohnungen.value), nrs = n >= 2 && n <= 20 && n % 1 === 0 ? bisN(n) : [];
+    const alle = (a, min) => nrs.length > 0 && nrs.every(nr => { const z = R.zahl(form.elements[a + nr]?.value || ''); return z != null && z >= min; });
+    return { nrs, mieten: alle('em', 0), groessen: alle('ef', 10) };
+  };
+  const jedeZeigen = () => {
+    const box = document.getElementById('jede'), el = form.elements, innen = box.lastElementChild, { nrs } = jede(), alt = daten.rechner;
+    if (+innen.dataset.n !== nrs.length) {
+      innen.dataset.n = nrs.length; box.hidden = !nrs.length;
+      innen.innerHTML = nrs.map(nr => `<h3>Wohnung ${nr}</h3><div class="paar zwei">${feld('ef' + nr, 'Größe', 'm²', alt['ef' + nr] ?? '')}${feld('em' + nr, 'Kaltmiete', '€', alt['em' + nr] ?? '')}</div><p class="hinweis" data-rat="${nr}"></p>`).join('');
+    }
+    const w = jede(), o = el.lage.value.trim() ? Mieten.finde(el.lage.value.trim()) : null, wert = (a, nr) => R.zahl(el[a + nr].value);
+    for (const [a, k, voll] of [['em', 'miete', w.mieten], ['ef', 'flaeche', w.groessen]]) {
+      // Eine frühere Summe verschwindet, wenn wieder etwas fehlt. Selbst Getipptes bleibt
+      const summe = voll ? fuerFeld(Math.round(w.nrs.reduce((s, nr) => s + wert(a, nr), 0) * 100) / 100) : '';
+      if (voll || nrs.length && alt[k + 'Summe'] && el[k].value === alt[k + 'Summe']) { if (el[k].value !== summe) { el[k].value = summe; fehler(el[k], ''); el[k].closest('.eingabe').classList.remove('erkannt'); } }
+      if (nrs.length) alt[k + 'Summe'] = summe || undefined; alt[k] = el[k].value; el[k].readOnly = voll; el[k].closest('.eingabe').classList.toggle('summe', voll);
+    }
+    el.miete.closest('.feld').querySelector('small:not(.fehler)').textContent = w.mieten ? 'Die App zählt die Wohnungen zusammen' : 'Bei mehreren Wohnungen: alle zusammen';
+    nrs.forEach(nr => { const m2 = wert('ef', nr); innen.querySelector(`[data-rat="${nr}"]`).textContent = o?.preis && m2 >= 10 ? `Empfohlen: rund ${euro(rat(m2, o))}` : ''; });
+    const da = nrs.filter(nr => el['em' + nr].value.trim()), klein = box.querySelector('small');
+    klein.textContent = w.mieten ? nrs.length === 2 ? 'Beide Mieten eingetragen' : `Alle ${nrs.length} Mieten eingetragen` : da.length ? `Miete fehlt noch bei Wohnung ${nrs.filter(nr => !da.includes(nr)).join(', ')}` : 'Jede hat eine andere Größe oder Miete? Hier eintragen';
+    klein.classList.toggle('minus', da.length > 0 && !w.mieten);
+  };
+  // Empfohlene Miete: Wohnfläche × Miete der Gemeinde (Ortenau und 60 km darum), sonst Durchschnitt des Kreises
+  const empfehlen = () => {
+    const box = document.getElementById('empfohlen'), el = form.elements, lage = el.lage.value.trim(), m2 = R.zahl(el.flaeche.value), miete = R.zahl(el.miete.value), da = m2 >= 10, o = lage ? Mieten.finde(lage) : null;
+    const satz = !lage && !da ? 'Trag Ort und Wohnfläche ein, dann schlägt dir die App eine Miete vor.' : !lage ? 'Trag noch den Ort ein, dann schlägt dir die App eine Miete vor.'
+      : !o ? 'Diesen Ort kennt die App nicht. Versuch es mit der Postleitzahl. Zahlen gibt es für Baden-Württemberg.' : o.fern ? 'Eine empfohlene Miete gibt es nur für Orte in Baden-Württemberg.' : o.unklar ? (lage.match(/^\d{5}$/) ? `Zu dieser Postleitzahl gehören mehrere Orte: ${esc(o.orte.slice(0, 4).join(', '))}${o.orte.length > 4 ? ' und weitere' : ''}. Schreib den Ort dazu.` : `Diesen Ort gibt es mehrmals: ${esc(o.orte.slice(0, 4).join(', '))}${o.orte.length > 4 ? ' und weitere' : ''}. Trag die Postleitzahl ein.`) : !da ? 'Trag noch die Wohnfläche ein, dann schlägt dir die App eine Miete vor.' : '';
+    if (satz) { box.innerHTML = `<p>${satz}</p>`; return; }
+    const n = R.zahl(el.wohnungen.value), w = jede(), teile = w.groessen ? w.nrs.map(nr => rat(R.zahl(el['ef' + nr].value), o)) : null;
+    const summe = teile ? teile.reduce((a, b) => a + b, 0) : rat(m2, o), ab = miete - summe;
+    box.innerHTML = `<p class="vorschlag"><span>Empfohlene Miete</span><b>rund ${euro(summe)}</b></p><p>${zahlText(m2, m2 % 1 ? 1 : 0)} m² × ${zahlText(o.preis, 2)} €, ${o.genau ? `Miete in ${esc(o.gemeinde)}${o.ort === o.gemeinde ? '' : ` mit ${esc(o.ort)}`}` : `Durchschnitt ${esc(o.kreis)}`}${teile ? `. ${teile.map((t, i) => `Wohnung ${i + 1}: ${euro(t)}`).join(', ')}` : n >= 2 ? `. Pro Wohnung rund ${euro(summe / n)}` : ''}</p>
+      ${miete > 0 ? `<p><b>${Math.abs(ab) < summe * .03 ? 'Deine Miete passt dazu.' : `Deine Miete liegt ${euro(Math.abs(ab))} ${ab > 0 ? 'darüber' : 'darunter'}.`}</b></p>` : ''}${miete === summe || w.mieten && !teile ? '' : `<button type="button" class="knopf still" id="nimmMiete">${teile ? 'Diese Mieten einsetzen' : 'Diese Miete einsetzen'}</button>`}
+      <details class="welche"><summary>Wie sicher ist das?</summary><p>Es ist ein grober Richtwert. ${o.genau ? 'Grundlage sind die Mieten aus Wohnungsanzeigen in dieser Gemeinde von 2022 und 2023, auf 2026 hochgerechnet (plus 11 %). Bei kleinen Orten mit wenigen Anzeigen ist der Wert geschätzt.' : `Es ist der amtliche Durchschnitt von ${Mieten.STAND} für neu vermietete Wohnungen im ganzen Kreis.`} Lage, Zustand und Größe ändern den Preis. Ist die Wohnung schon vermietet, gilt die Miete aus dem Mietvertrag. Schau vor dem Vermieten in den Mietspiegel der Stadt.</p><p>Quelle: ${o.genau ? 'Gutachten zur Mietpreisbremse Baden-Württemberg 2026, eigene Hochrechnung' : 'BBSR, Bundestags-Drucksache 21/2478'}. Orte: © OpenStreetMap-Mitwirkende (ODbL)</p></details>`;
+    document.getElementById('nimmMiete')?.addEventListener('click', () => {
+      if (teile) teile.forEach((t, i) => { const x = el['em' + (i + 1)]; x.value = fuerFeld(t); fehler(x, ''); });
+      el.miete.value = fuerFeld(summe); el.miete.closest('.eingabe').classList.remove('erkannt'); fehler(el.miete, ''); merken(); });
+  };
   const rechne = () => {
+    jedeZeigen(); empfehlen();
     const e = {}; let falsch = false;
     form.querySelectorAll('[data-zahl]').forEach(i => { const n = R.zahl(i.value, i.dataset.zahl === '%'); e[i.name] = n; if (n != null && !(n >= 0)) falsch = true; });
     const fehlen = wasFehlt(e), offen = Object.fromEntries(FEHLT.map(([k]) => [k === 'steuer' ? 'land' : k, 'fehlt noch']));
@@ -1019,14 +1062,14 @@ function rechner() {
     document.getElementById('auswerten').onclick = () => auswertung(e, k);
     erg.innerHTML = `<h2>${k.uebrig < -.5 ? 'Die Miete trägt den Kredit nicht' : 'Die Miete trägt den Kredit'}</h2>${mietbalken(k)}
       <h2>Der Kauf</h2>${werte([['Kaufpreis', euro(e.kaufpreis)], ['Grunderwerbsteuer', euro(k.steuer)], ['Notar, Grundbuch', euro(k.notar)], ['Makler', euro(k.makler)], ['Kostet zusammen', euro(k.gesamt)], ['Kredit von der Bank', euro(k.kredit)]])}
-      ${e.wohnungen >= 2 ? `<h2>Pro Wohnung</h2>${werte([['Kaufpreis', euro(e.kaufpreis / e.wohnungen)], ['Kaltmiete im Monat', euro(e.miete / e.wohnungen)], [k.uebrig < -.5 ? 'Fehlt im Monat' : 'Bleibt im Monat', euro(Math.abs(k.uebrig) / e.wohnungen)]])}<p class="hinweis">Im Schnitt, bei ${zahlText(e.wohnungen)} Wohnungen.</p>` : ''}
+      ${e.wohnungen >= 2 ? `<h2>Pro Wohnung</h2>${werte([['Kaufpreis', euro(e.kaufpreis / e.wohnungen)], ...(jede().mieten ? jede().nrs.map(nr => [`Miete Wohnung ${nr}${e['ef' + nr] > 0 ? ` (${zahlText(e['ef' + nr], e['ef' + nr] % 1 ? 1 : 0)}\u00a0m²)` : ''}`, euro(e['em' + nr])]) : [['Kaltmiete im Monat', euro(e.miete / e.wohnungen)]]), [k.uebrig < -.5 ? 'Fehlt im Monat' : 'Bleibt im Monat', euro(Math.abs(k.uebrig) / e.wohnungen)]])}<p class="hinweis">${jede().mieten ? 'Kaufpreis und Rest im Schnitt' : 'Im Schnitt'}, bei ${zahlText(e.wohnungen)} Wohnungen.</p>` : ''}
       <h2>Kennzahlen</h2>${werte([['Kreditrate im Monat', euro(k.rate)], ['Trägt sich ab einer Miete von', euro(Math.ceil(k.noetig - 1e-6))], ['Mietrendite brutto', prozent(k.brutto)], ['Mietrendite netto', prozent(k.netto)], ['Kaufpreis in Jahresmieten', k.faktor == null ? '–' : zahlText(k.faktor, 1)], ['Kredit abbezahlt in', dauer(k.restMonate)]])}
       <p class="hinweis">Netto heißt: nach deinen Kosten und mit Kaufnebenkosten. Gerechnet vor Steuern, bei gleichem Zins bis zum Ende und ohne Leerstand oder Reparaturen.</p>
       <div class="knoepfe"><button class="knopf" id="sichernR"${daten.rechner.gesichert ? ' disabled' : ''}>${daten.rechner.gesichert ? 'Im Verlauf gespeichert' : 'Im Verlauf speichern'}</button><button class="knopf still" id="leeren">Neue Rechnung</button><button class="knopf still" id="uebernehmen">Gekauft: in den Überblick</button></div>`;
     document.getElementById('sichernR').onclick = () => { merken(false); if (inVerlauf()) { melden('Im Verlauf gespeichert'); seite.querySelector('.reiter').outerHTML = reiter('rechner'); rechne(); } };
     document.getElementById('uebernehmen').onclick = () => {
       const c = n => Math.round(n * 100) / 100;
-      vorlage = { name: daten.rechner.titel || '', adresse: [daten.rechner.plz, daten.rechner.ort].filter(Boolean).join(' '), kaufpreis: e.kaufpreis, wohnungen: e.wohnungen, miete: e.miete, kosten: e.kosten, rate: c(k.rate), zins: e.zins, restschuld: c(k.kredit), stand: heute() };
+      vorlage = { name: daten.rechner.titel || '', adresse: [daten.rechner.plz, daten.rechner.ort].filter(Boolean).join(' '), kaufpreis: e.kaufpreis, wohnungen: e.wohnungen, miete: e.miete, ...(jede().mieten ? { wohnungenPreise: Object.fromEntries(jede().nrs.map(nr => [nr, e['em' + nr]])) } : {}), kosten: e.kosten, rate: c(k.rate), zins: e.zins, restschuld: c(k.kredit), stand: heute() };
       location.hash = '#/neu';
     };
     document.getElementById('leeren').onclick = async () => {
@@ -1046,10 +1089,12 @@ function rechner() {
     document.getElementById('schnitt')?.addEventListener('click', () => { auto = true; zinsStand(); merken(); });
   };
   const merken = (geaendert = true) => {
-    const { id, ort, plz, gesichert, bilder, wunsch } = daten.rechner;
-    daten.rechner = Object.fromEntries([...form.elements].filter(i => i.name).map(i => [i.name, i.value]));
-    Object.assign(daten.rechner, { id, ort, plz, bilder, wunsch, gesichert: geaendert ? false : gesichert, zinsAuto: auto });
-    if (!ladefehler) speichern(); rechne();
+    const { id, ort, plz, gesichert, bilder, wunsch, mieteSumme, flaecheSumme } = daten.rechner;
+    // Gerade nicht sichtbare Wohnungen merken, zum Beispiel während er die Anzahl neu tippt
+    const einzel = Object.entries(daten.rechner).filter(([k]) => /^e[mf]\d+$/.test(k));
+    daten.rechner = Object.fromEntries(einzel.concat([...form.elements].filter(i => i.name).map(i => [i.name, i.value])));
+    Object.assign(daten.rechner, { id, ort, plz, bilder, wunsch, mieteSumme, flaecheSumme, gesichert: geaendert ? false : gesichert, zinsAuto: auto });
+    rechne(); if (!ladefehler) speichern();
   };
   // Eigenkapital, Tilgung und Zinsbindung sind bei jeder Immobilie gleich und bleiben stehen
   const neueRechnung = () => {
@@ -1057,14 +1102,25 @@ function rechner() {
     daten.rechner = Object.fromEntries(Object.entries({ eigenkapital, tilgung, bindung, notar, wunsch }).filter(x => x[1] != null));
     speichern(); rechner();
   };
+  // Das Bundesland ergibt sich aus dem Ort. Selbst Gewähltes bleibt
+  const landSetzen = () => {
+    const el = form.elements, o = Mieten.finde(el.lage.value), land = o?.ort || o?.unklar ? 'Baden-Württemberg' : daten.rechner.plz && Auslesen.landZuPlz(daten.rechner.plz);
+    if (land && !el.land.value) { el.land.value = land; el.steuer.value = fuerFeld(R.STEUER[land], '%'); }
+  };
   form.oninput = e => {
     if (e.target.id === 'bild') return;
     e.target.closest('.eingabe')?.classList.remove('erkannt');
     if (e.target.id === 'land' && R.STEUER[e.target.value] != null) form.elements.steuer.value = fuerFeld(R.STEUER[e.target.value], '%');
+    if (e.target.id === 'lage') {
+      const o = Mieten.finde(e.target.value), wort = e.target.value.replace(/\d+/g, ' ').trim();
+      daten.rechner.ort = o?.ort || wort || undefined; daten.rechner.plz = (e.target.value.match(/(?<!\d)\d{5}(?!\d)/) || [])[0];
+    }
     if (e.target.id === 'zins') { auto = false; zinsStand(); }
     if (e.target.id === 'bindung') zinsStand();
     merken();
   };
+  // Erst wenn der Ort fertig getippt ist: „Ulm“ ist noch nicht „Ulmen“
+  form.elements.lage.addEventListener('change', () => { landSetzen(); merken(); });
   form.onsubmit = e => { e.preventDefault(); document.activeElement.blur(); };
   const bilderZeigen = () => { const vorschau = (Array.isArray(daten.rechner.bilder) ? daten.rechner.bilder : []).filter(u => /^data:image\//.test(u)); document.getElementById('bilder').innerHTML = vorschau.map(u => `<img src="${esc(u)}" alt="Hinzugefügter Screenshot">`).join(''); form.querySelector('#bildknopf span').textContent = vorschau.length ? 'Weitere Screenshots hinzufügen' : 'Screenshots hinzufügen'; };
   bilderZeigen(); leserLaden().catch(() => {});
@@ -1088,7 +1144,9 @@ function rechner() {
     if (fund.kaufpreis && alt && alt !== fund.kaufpreis && await fragen(`Im Bild steht ein anderer Kaufpreis: ${euro(fund.kaufpreis)}. Ist das eine neue Immobilie?`, 'Ja, neue Rechnung', 'Nein, gleiche')) {
       if (!daten.rechner.gesichert) inVerlauf();
       daten.rechner.bilder = [];
-      for (const k of ['titel', 'kaufpreis', 'wohnungen', 'miete', 'kosten', 'steuer', 'land']) el.namedItem(k).value = '';
+      for (const k of Object.keys(daten.rechner)) if (/^e[mf]\d+$|^(miete|flaeche)Summe$/.test(k)) delete daten.rechner[k];
+      const innen = document.getElementById('jede').lastElementChild; innen.innerHTML = ''; delete innen.dataset.n; el.miete.readOnly = el.flaeche.readOnly = false;
+      for (const k of ['titel', 'lage', 'kaufpreis', 'wohnungen', 'flaeche', 'miete', 'kosten', 'steuer', 'land']) el.namedItem(k).value = '';
       el.makler.value = '0'; daten.rechner.id = daten.rechner.ort = daten.rechner.plz = undefined;
       form.querySelectorAll('.erkannt').forEach(x => x.classList.remove('erkannt'));
     }
@@ -1096,10 +1154,11 @@ function rechner() {
     const drin = [], setz = (k, wert, name, zeig) => { const i = el.namedItem(k); if (i.value && i.value !== wert) return; i.value = wert; i.closest('.eingabe').classList.add('erkannt'); if (i.dataset.zahl) fehler(i, ''); drin.push(`${name} ${zeig}`); };
     if (fund.kaufpreis) setz('kaufpreis', fuerFeld(fund.kaufpreis), 'Kaufpreis', euro(fund.kaufpreis));
     if (fund.wohnungen) setz('wohnungen', String(fund.wohnungen), 'Wohnungen:', fund.wohnungen);
+    if (fund.flaeche) setz('flaeche', fuerFeld(fund.flaeche), 'Wohnfläche', zahlText(fund.flaeche, fund.flaeche % 1 ? 1 : 0) + '\u00a0m²');
     if (fund.miete) setz('miete', fuerFeld(fund.miete), 'Kaltmiete', euro(fund.miete) + (fund.jahresmiete ? ` (${euro(fund.jahresmiete)} im Jahr geteilt durch 12)` : ''));
     if (fund.kosten) setz('kosten', fuerFeld(fund.kosten), 'Kosten', euro(fund.kosten));
     if (fund.land && (!el.land.value || el.land.value === fund.land)) { setz('land', fund.land, 'Bundesland', fund.land); el.steuer.value = fuerFeld(R.STEUER[fund.land], '%'); }
-    if (fund.ort && !daten.rechner.ort) { daten.rechner.ort = fund.ort; daten.rechner.plz = fund.plz; }
+    if (fund.ort && !el.lage.value.trim()) { daten.rechner.ort = fund.ort; daten.rechner.plz = fund.plz; setz('lage', `${fund.plz} ${fund.ort}`, 'Ort', `${fund.plz} ${fund.ort}`); }
     const offen = [['kaufpreis', 'Kaufpreis'], ['miete', 'Kaltmiete'], ['land', 'Bundesland']].filter(([k]) => !el.namedItem(k).value).map(x => x[1]);
     if (fund.makler) document.getElementById('neben').open = true;
     const kaputt = funde.filter(x => !x).length;

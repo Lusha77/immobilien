@@ -28,6 +28,7 @@
     miete: { ja: /(?:jahres|ist|soll)?-?\s?(?:netto-?)?(?:kaltmiete|mieteinnahmen?|mietertrag)(?:\s*\(?(?:ist|soll|netto|kalt)\)?)?|\bjahres-?(?:netto-?)?(?:kalt)?miete|\bnettomiete/gi, nein: /^\s*(?:\/|pro|je|p\.)\s*(?:m²|m2|qm)/i, art: '€', min: 50 },
     nichtUmlage: { ja: /nicht\s*-?\s*umlage\S*(?:\s+(?:kosten|teil|hausgeld|anteil))?/gi, art: '€', min: 1 },
     hausgeld: { ja: /\b(?:hausgeld|wohngeld)\b/gi, art: '€', min: 10 },
+    flaeche: { ja: /(?<![a-zäöü])(?:gesamt-?)?wohnfl(?:ä|a|ae)che(?:\s*\(?(?:ca\.?|gesamt)\)?)*/gi, art: 'fläche', min: 10, max: 5000 },
     makler: { ja: /\b(?:käufer|makler)?-?(?:provision|courtage)\b(?:\s+für\s+käufer)?/gi, art: '%', min: .5, max: 10 },
   };
   const ANDERE = /gesamt|nebenkosten|warmmiete|eigenkapital|grunderwerb|notar|grundbuch|darlehen|monatsrate|monatliche rate|kaution|wohnfl|grundst|nutzfl|zimmer|hausgeld|wohngeld|kaufpreis|kaltmiete|mieteinnahm|provision|courtage|rendite|preis\s*(?:\/|pro)/i;
@@ -62,7 +63,7 @@
       for (const m of z.text.matchAll(BETRAG)) {
         const einheit = (m[3] || '').replace(/\s/g, '').toLowerCase();
         const wert = Number(m[1].replace(/[.\s]/g, '') + (m[2] && /\d/.test(m[2]) ? '.' + m[2] : ''));
-        const art = einheit === '%' ? '%' : /^€\/|^m|^qm/.test(einheit) ? 'fläche' : einheit ? '€' : '';
+        const art = einheit === '%' ? '%' : /^€\//.test(einheit) ? '€/m²' : /^m|^qm/.test(einheit) ? 'fläche' : einheit ? '€' : '';
         betraege.push({ wert, art, nr, pos: m.index, ende: m.index + m[0].trimEnd().length, k: z.kasten(m.index, m.index + m[0].trimEnd().length) });
       }
       for (const m of z.text.matchAll(new RegExp(ANDERE.source, 'gi'))) marken.push({ nr, pos: m.index, k: z.kasten(m.index, m.index + m[0].length) });
@@ -76,7 +77,7 @@
           if (regel.nein?.test(z.text.slice(ende))) continue;
           const k = z.kasten(m.index, ende), h = Math.max(8, k.y1 - k.y0);
           for (const b of betraege) {
-            const passt = b.art === regel.art || regel.art === '€' && b.art === '' && b.wert >= 1000 && b.wert % 1 === 0 && !/^\d{5}$/.test(String(Z[b.nr].text.slice(b.pos, b.ende)));
+            const passt = b.art === regel.art || regel.art === 'fläche' && b.art === '' && !/^\s*(?:zi|€|%)/i.test(Z[b.nr].text.slice(b.ende)) || regel.art === '€' && b.art === '' && b.wert >= 1000 && b.wert % 1 === 0 && !/^\d{5}$/.test(String(Z[b.nr].text.slice(b.pos, b.ende)));
             if (!passt || b.wert < regel.min || b.wert > (regel.max || 5e7)) continue;
             const mitteB = (b.k.y0 + b.k.y1) / 2, mitteK = (k.y0 + k.y1) / 2;
             let abstand;
@@ -120,6 +121,9 @@
       if (jahr && !monat || !jahr && !monat && zuHoch) { aus.miete = Math.round(miete.wert / 12 * 100) / 100; aus.jahresmiete = miete.wert; }
       else aus.miete = miete.wert;
     }
+    // „78 m² Wohnfläche“ in einer Zeile, sonst wie bei den Beträgen daneben, darüber oder darunter
+    const davor = text.match(/(?<![\d.,])(\d{1,2}\.\d{3}|\d{2,4})(?:,(\d{1,2}))?\s*(?:m²|m2|qm)\s*(?:gesamt-?)?wohnfl/i), fl = davor ? null : suche(FELDER.flaeche);
+    if (davor) aus.flaeche = Number(davor[1].replace('.', '') + '.' + (davor[2] || 0)); else if (fl) aus.flaeche = fl.wert;
     const nu = suche(FELDER.nichtUmlage); if (nu) aus.kosten = nu.wert;
     const hg = suche(FELDER.hausgeld); if (hg && !nu) aus.hausgeld = hg.wert;
     if (/provisionsfrei|courtagefrei|(?:keine|ohne)\s+(?:käufer|makler)?-?(?:provision|courtage)/i.test(text)) aus.makler = 0;
